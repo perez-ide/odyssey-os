@@ -34,7 +34,8 @@ lb config \
     --debian-installer none
 
 mkdir -p config/archives config/package-lists config/packages.chroot config/hooks/normal \
-    config/includes.chroot/etc/odyssey config/includes.chroot/usr/share/plymouth/themes/odyssey
+    config/includes.chroot/etc/odyssey config/includes.chroot/usr/share/plymouth/themes/odyssey \
+    config/includes.chroot/usr/share/odyssey
 
 # Official Cutefish 1.0 repository (Debian 13 trixie-nightly)
 curl -fsSL https://download.cutefish.org/debian/cutefish.asc -o config/archives/cutefish.key.chroot
@@ -96,9 +97,12 @@ winetricks
 #endif
 EOF
 
-# Copy Odyssey Plymouth boot theme into live chroot
+# Copy Odyssey Plymouth boot theme & Settings About emblem into live chroot
 if [[ -d "${REPO_ROOT}/desktop/plymouth/odyssey" ]]; then
     cp -r "${REPO_ROOT}/desktop/plymouth/odyssey/." config/includes.chroot/usr/share/plymouth/themes/odyssey/
+fi
+if [[ -f "${REPO_ROOT}/desktop/icons/odyssey-settings-logo.svg" ]]; then
+    cp "${REPO_ROOT}/desktop/icons/odyssey-settings-logo.svg" config/includes.chroot/usr/share/odyssey/odyssey-settings-logo.svg
 fi
 
 # Inject locally built .deb packages (odyssey-daemon, odyssey-ui, odyssey-desktop) if present.
@@ -119,6 +123,22 @@ systemctl enable cutefish-dm.service
 if command -v plymouth-set-default-theme >/dev/null 2>&1; then
     plymouth-set-default-theme -R odyssey 2>/dev/null || true
 fi
+
+if [[ -d /usr/share/cutefish-settings/images ]] && [[ -f /usr/share/odyssey/odyssey-settings-logo.svg ]]; then
+    install -m 0644 /usr/share/odyssey/odyssey-settings-logo.svg /usr/share/cutefish-settings/images/logo.svg
+fi
+cat > /etc/os-release <<'OSREL'
+PRETTY_NAME="Odyssey OS 0.2"
+NAME="Odyssey OS"
+VERSION_ID="0.2"
+VERSION="0.2 (Debian 13)"
+VERSION_CODENAME=trixie
+ID=odyssey
+ID_LIKE=debian
+HOME_URL="https://github.com/perez-ide/odyssey-os"
+SUPPORT_URL="https://github.com/perez-ide/odyssey-os/issues"
+BUG_REPORT_URL="https://github.com/perez-ide/odyssey-os/issues"
+OSREL
 
 # Reduce USB flash wear on live/installed USB media
 cat >> /etc/fstab <<'FSTAB'

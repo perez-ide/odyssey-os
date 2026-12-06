@@ -116,6 +116,23 @@ for icon in "${REPO_ROOT}"/desktop/icons/*.svg; do
 done
 gtk-update-icon-cache -f /usr/share/icons/hicolor >/dev/null 2>&1 || true
 
+# Brand Settings -> About as Odyssey OS
+if [[ -d /usr/share/cutefish-settings/images ]] && [[ -f "${REPO_ROOT}/desktop/icons/odyssey-settings-logo.svg" ]]; then
+    install -m 0644 "${REPO_ROOT}/desktop/icons/odyssey-settings-logo.svg" /usr/share/cutefish-settings/images/logo.svg
+fi
+cat > /etc/os-release <<'EOF'
+PRETTY_NAME="Odyssey OS 0.2"
+NAME="Odyssey OS"
+VERSION_ID="0.2"
+VERSION="0.2 (Debian 13)"
+VERSION_CODENAME=trixie
+ID=odyssey
+ID_LIKE=debian
+HOME_URL="https://github.com/perez-ide/odyssey-os"
+SUPPORT_URL="https://github.com/perez-ide/odyssey-os/issues"
+BUG_REPORT_URL="https://github.com/perez-ide/odyssey-os/issues"
+EOF
+
 # Install custom Odyssey Plymouth boot theme (no GRUB changes)
 if command -v plymouth-set-default-theme >/dev/null 2>&1; then
     install -d -m 0755 /usr/share/plymouth/themes/odyssey
@@ -148,6 +165,7 @@ Exec=${REPO_ROOT}/ui/scripts/odyssey-summon.sh
 Icon=odyssey-summon
 Categories=Utility;
 StartupNotify=false
+NoDisplay=true
 EOF
 
 cat > /usr/share/applications/odyssey-chat.desktop <<EOF

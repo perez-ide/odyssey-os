@@ -5,19 +5,19 @@ import theme
 
 ApplicationWindow {
     id: chatWindow
-    width: 820
-    height: 600
-    minimumWidth: 540
-    minimumHeight: 420
+    width: 860
+    height: 640
+    minimumWidth: 560
+    minimumHeight: 460
     visible: true
-    title: "Odyssey Assistant"
+    title: "Odyssey"
     color: Theme.background
     font.family: Theme.fontFamily
 
     property string daemonUrl: "http://127.0.0.1:11435"
     property string sessionId: "chat"
-    property string activeTier: "fast"
-    property string activeModelLabel: "Qwen3-1.7B"
+    property bool thinkMode: false
+    property string activeModelLabel: "Qwen3-4B"
     property var conversationHistory: []
     property bool isSending: false
     property bool includeScreen: false
@@ -60,7 +60,6 @@ ApplicationWindow {
         }
 
         messagesModel.append({
-            sender: "You",
             role: "user",
             body: trimmed,
             isError: false
@@ -91,7 +90,6 @@ ApplicationWindow {
                         replyText = "(No response)";
                     }
                     messagesModel.append({
-                        sender: "Odyssey",
                         role: "assistant",
                         body: replyText,
                         isError: false
@@ -110,7 +108,6 @@ ApplicationWindow {
                     }
                 } catch (e) {
                     messagesModel.append({
-                        sender: "Odyssey",
                         role: "assistant",
                         body: "Error parsing response from Odyssey daemon.",
                         isError: true
@@ -119,7 +116,6 @@ ApplicationWindow {
             } else {
                 var detail = xhr.status === 0 ? "daemon unreachable" : ("HTTP " + xhr.status);
                 messagesModel.append({
-                    sender: "Odyssey",
                     role: "assistant",
                     body: "Could not reach Odyssey daemon (" + detail + ").",
                     isError: true
@@ -129,7 +125,7 @@ ApplicationWindow {
         };
         xhr.send(JSON.stringify({
             prompt: trimmed,
-            model_tier: chatWindow.activeTier,
+            model_tier: chatWindow.thinkMode ? "heavy" : "fast",
             session_id: chatWindow.sessionId,
             history: priorHistory,
             include_screen: chatWindow.includeScreen
@@ -170,7 +166,6 @@ ApplicationWindow {
                 chatWindow.pendingReason = "";
                 if (xhr.status === 200 && approved) {
                     messagesModel.append({
-                        sender: "Odyssey",
                         role: "assistant",
                         body: "Approved and executed action.",
                         isError: false
@@ -178,7 +173,6 @@ ApplicationWindow {
                     chatWindow.scrollToBottom();
                 } else if (xhr.status === 200 && !approved) {
                     messagesModel.append({
-                        sender: "Odyssey",
                         role: "assistant",
                         body: "Action cancelled.",
                         isError: false
@@ -208,7 +202,6 @@ ApplicationWindow {
                         }
                         var role = item.role === "user" ? "user" : "assistant";
                         messagesModel.append({
-                            sender: role === "user" ? "You" : "Odyssey",
                             role: role,
                             body: content,
                             isError: false
@@ -244,11 +237,11 @@ ApplicationWindow {
         modal: true
         anchors.centerIn: parent
         width: 340
-        padding: 16
+        padding: 18
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
         background: Rectangle {
-            radius: Theme.bigRadius
+            radius: 18
             color: Theme.secondBackground
             border.color: Theme.cardBorder
             border.width: 1
@@ -277,7 +270,7 @@ ApplicationWindow {
                 }
 
                 Label {
-                    text: "Tier: " + chatWindow.activeTier
+                    text: "Mode: " + (chatWindow.thinkMode ? "Think (Reasoning)" : "Fast")
                     color: Theme.disabledText
                     font.family: Theme.fontFamily
                     font.pixelSize: 13
@@ -296,10 +289,10 @@ ApplicationWindow {
                 Item { Layout.fillWidth: true }
                 Button {
                     id: aboutCloseBtn
-                    text: "Close"
+                    text: "Done"
                     implicitHeight: 32
-                    leftPadding: 14
-                    rightPadding: 14
+                    leftPadding: 16
+                    rightPadding: 16
                     onClicked: aboutDialog.close()
 
                     contentItem: Text {
@@ -313,7 +306,7 @@ ApplicationWindow {
                     }
 
                     background: Rectangle {
-                        radius: Theme.smallRadius
+                        radius: 16
                         color: aboutCloseBtn.down ? Theme.highlightPressed : Theme.highlight
                     }
                 }
@@ -325,77 +318,36 @@ ApplicationWindow {
         anchors.fill: parent
         spacing: 0
 
-        // Header strip with Cutefish segmented tier selector & hairline separator
+        // Minimal Gemini-like top header with iOS circular New Chat button
         Item {
             Layout.fillWidth: true
-            Layout.preferredHeight: 58
+            Layout.preferredHeight: 54
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: Theme.dialogMargin
-                anchors.rightMargin: Theme.dialogMargin
-                spacing: Theme.largeSpacing
+                anchors.leftMargin: 24
+                anchors.rightMargin: 24
+                spacing: 10
+
+                Text {
+                    text: "✦"
+                    color: "#0D7A58"
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 18
+                }
 
                 Label {
                     Layout.fillWidth: true
-                    text: "Odyssey Assistant"
+                    text: "Odyssey"
                     color: Theme.text
                     font.family: Theme.fontFamily
-                    font.pixelSize: 16
+                    font.pixelSize: 17
                     font.weight: Font.DemiBold
-                }
-
-                // Cutefish SegmentedControl (track radius mediumRadius=10, inner plate gap 2 -> radius 8)
-                Rectangle {
-                    Layout.preferredWidth: 148
-                    Layout.preferredHeight: 32
-                    radius: Theme.mediumRadius
-                    color: Theme.segmentedTrack
-
-                    Row {
-                        anchors.fill: parent
-                        anchors.margins: 2
-                        spacing: 2
-
-                        Repeater {
-                            model: [
-                                { label: "Fast", value: "fast" },
-                                { label: "Heavy", value: "heavy" }
-                            ]
-
-                            delegate: MouseArea {
-                                width: (parent.width - 2) / 2
-                                height: parent.height
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: chatWindow.activeTier = modelData.value
-
-                                property bool selected: chatWindow.activeTier === modelData.value
-
-                                Rectangle {
-                                    anchors.fill: parent
-                                    radius: Theme.smallRadius
-                                    color: parent.selected ? Theme.segmentedPlate : "transparent"
-                                    border.color: parent.selected ? Theme.segmentedEdge : "transparent"
-                                    border.width: 1
-
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: modelData.label
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 12
-                                        font.weight: parent.parent.selected ? Font.DemiBold : Font.Normal
-                                        color: parent.parent.selected ? Theme.text : Theme.disabledText
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
 
                 Button {
                     id: newChatBtn
-                    text: "New Chat"
+                    text: "+ New chat"
                     enabled: !chatWindow.isSending
                     implicitHeight: 32
                     leftPadding: 14
@@ -413,289 +365,305 @@ ApplicationWindow {
                     }
 
                     background: Rectangle {
-                        radius: Theme.mediumRadius
+                        radius: 16
                         color: newChatBtn.down
                             ? Theme.buttonPressed
-                            : (newChatBtn.hovered ? Theme.buttonHovered : Theme.alternateBackground)
-                        border.color: Theme.separator
+                            : (newChatBtn.hovered ? Theme.buttonHovered : Theme.secondBackground)
+                        border.color: Theme.cardBorder
                         border.width: 1
                     }
                 }
             }
-
-            Rectangle {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                height: 1
-                color: Theme.headerSeparator
-            }
         }
 
-        // Body content
-        ColumnLayout {
+        // Centered Gemini reading canvas
+        Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.margins: Theme.dialogMargin
-            spacing: Theme.cardGap
 
-            Item {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
+            // Gemini-inspired Welcome Screen
+            ColumnLayout {
+                anchors.centerIn: parent
+                width: Math.min(parent.width - 48, 620)
+                spacing: 18
+                visible: messagesModel.count === 0 && !chatWindow.isSending
 
-                // Empty welcome state
-                ColumnLayout {
-                    anchors.centerIn: parent
-                    width: Math.min(parent.width - 32, 500)
-                    spacing: 14
-                    visible: messagesModel.count === 0 && !chatWindow.isSending
-
-                    Label {
-                        Layout.alignment: Qt.AlignHCenter
-                        text: "What can I help you with?"
-                        color: Theme.text
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 20
-                        font.weight: Font.DemiBold
+                Rectangle {
+                    Layout.alignment: Qt.AlignHCenter
+                    width: 48
+                    height: 48
+                    radius: 24
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: "#0D7A58" }
+                        GradientStop { position: 1.0; color: "#3385FF" }
                     }
 
-                    Label {
-                        Layout.alignment: Qt.AlignHCenter
-                        text: "Ask a question, write something, or control Cutefish desktop."
-                        color: Theme.disabledText
+                    Text {
+                        anchors.centerIn: parent
+                        text: "✦"
+                        color: "#FFFFFF"
                         font.family: Theme.fontFamily
-                        font.pixelSize: 13
-                        wrapMode: Text.Wrap
-                        horizontalAlignment: Text.AlignHCenter
-                        Layout.fillWidth: true
+                        font.pixelSize: 22
                     }
+                }
 
-                    GridLayout {
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.topMargin: 4
-                        columns: 2
-                        rowSpacing: 10
-                        columnSpacing: 10
+                Label {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: "Hello, how can I help?"
+                    color: Theme.text
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 28
+                    font.weight: Font.DemiBold
+                }
 
-                        Repeater {
-                            model: [
-                                "What's the time?",
-                                "Write a short cover letter",
-                                "Open terminal",
-                                "Switch to dark mode"
-                            ]
+                Label {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: "Ask anything, write & reason locally, or control Odyssey OS."
+                    color: Theme.disabledText
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 14
+                }
 
-                            delegate: Button {
-                                id: chipBtn
-                                text: modelData
-                                Layout.preferredWidth: 230
-                                implicitHeight: 44
-                                onClicked: chatWindow.sendMessage(modelData)
+                // iOS-style floating prompt pills
+                Flow {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.fillWidth: true
+                    Layout.topMargin: 8
+                    spacing: 10
 
-                                contentItem: Text {
-                                    text: chipBtn.text
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 13
-                                    color: Theme.text
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                    elide: Text.ElideRight
-                                }
+                    Repeater {
+                        model: [
+                            "Open YouTube on browser",
+                            "Switch to dark mode",
+                            "Write a short cover letter",
+                            "Summarize my recent files"
+                        ]
 
-                                background: Rectangle {
-                                    radius: Theme.bigRadius
-                                    color: chipBtn.down
-                                        ? Theme.highlightSoft
-                                        : (chipBtn.hovered ? Theme.alternateBackground : Theme.secondBackground)
-                                    border.color: chipBtn.hovered ? Theme.highlightBorder : Theme.cardBorder
-                                    border.width: 1
-                                }
+                        delegate: Button {
+                            id: chipBtn
+                            text: modelData
+                            implicitHeight: 38
+                            leftPadding: 16
+                            rightPadding: 16
+                            onClicked: chatWindow.sendMessage(modelData)
+
+                            contentItem: Text {
+                                text: chipBtn.text
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 13
+                                color: Theme.text
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
+
+                            background: Rectangle {
+                                radius: 19
+                                color: chipBtn.down
+                                    ? Theme.highlightSoft
+                                    : (chipBtn.hovered ? Theme.alternateBackground : Theme.secondBackground)
+                                border.color: chipBtn.hovered ? Theme.highlightBorder : Theme.cardBorder
+                                border.width: 1
                             }
                         }
                     }
                 }
+            }
 
-                // Message list
-                ListView {
-                    id: messageList
-                    anchors.fill: parent
-                    visible: messagesModel.count > 0 || chatWindow.isSending
-                    model: messagesModel
-                    spacing: Theme.cardGap
-                    clip: true
-                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            // Editorial Gemini + iOS message list
+            ListView {
+                id: messageList
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: Math.min(parent.width - 40, 740)
+                visible: messagesModel.count > 0 || chatWindow.isSending
+                model: messagesModel
+                spacing: 18
+                topMargin: 8
+                bottomMargin: 16
+                clip: true
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-                    delegate: Item {
-                        id: msgWrapper
-                        width: messageList.width
-                        height: bubbleRect.height
+                delegate: Item {
+                    id: msgRow
+                    width: messageList.width
+                    height: isUser ? userPill.height : assistantBlock.implicitHeight
 
-                        property bool isUser: role === "user"
-                        property real maxBubbleWidth: isUser ? Math.min(width * 0.78, 560) : Math.min(width * 0.88, 660)
-                        property real headerMinWidth: isUser ? 60 : 190
+                    property bool isUser: role === "user"
 
-                        Text {
-                            id: bodyMeasure
-                            visible: false
+                    // iOS-style tinted pill for User messages
+                    Text {
+                        id: userMeasure
+                        visible: false
+                        text: body
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 14
+                    }
+
+                    Rectangle {
+                        id: userPill
+                        visible: msgRow.isUser
+                        anchors.right: parent.right
+                        width: Math.min(parent.width * 0.76, Math.max(64, userMeasure.implicitWidth + 32))
+                        height: userBody.implicitHeight + 22
+                        radius: 20
+                        color: Theme.darkMode ? "#24344D" : "#E8F1FF"
+
+                        TextEdit {
+                            id: userBody
+                            anchors.fill: parent
+                            anchors.leftMargin: 16
+                            anchors.rightMargin: 16
+                            anchors.topMargin: 11
+                            anchors.bottomMargin: 11
                             text: body
+                            readOnly: true
+                            selectByMouse: true
+                            wrapMode: TextEdit.Wrap
+                            color: Theme.text
                             font.family: Theme.fontFamily
                             font.pixelSize: 14
                         }
-
-                        property real contentColWidth: Math.max(
-                            Math.min(maxBubbleWidth - (Theme.cardPadH * 2), Math.max(headerMinWidth, bodyMeasure.implicitWidth)),
-                            88
-                        )
-
-                        Rectangle {
-                            id: bubbleRect
-                            width: msgWrapper.contentColWidth + (Theme.cardPadH * 2)
-                            height: bubbleCol.implicitHeight + (Theme.cardPadV * 2)
-                            anchors.right: msgWrapper.isUser ? parent.right : undefined
-                            anchors.left: msgWrapper.isUser ? undefined : parent.left
-                            radius: Theme.bigRadius
-                            color: isError
-                                ? Theme.destructiveSoft
-                                : (msgWrapper.isUser ? Theme.highlightSoft : Theme.secondBackground)
-                            border.color: isError
-                                ? Theme.destructiveBorder
-                                : (msgWrapper.isUser ? Theme.highlightBorder : Theme.cardBorder)
-                            border.width: 1
-
-                            Column {
-                                id: bubbleCol
-                                anchors.fill: parent
-                                anchors.leftMargin: Theme.cardPadH
-                                anchors.rightMargin: Theme.cardPadH
-                                anchors.topMargin: Theme.cardPadV
-                                anchors.bottomMargin: Theme.cardPadV
-                                spacing: 6
-
-                                RowLayout {
-                                    width: parent.width
-                                    spacing: 8
-
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: sender
-                                        color: isError ? Theme.destructive : Theme.highlight
-                                        font.family: Theme.fontFamily
-                                        font.weight: Font.DemiBold
-                                        font.pixelSize: 12
-                                        elide: Text.ElideRight
-                                    }
-
-                                    Button {
-                                        id: copyBtn
-                                        visible: !msgWrapper.isUser && !isError
-                                        property bool recentlyCopied: false
-                                        text: recentlyCopied ? "Copied" : "Copy"
-                                        implicitHeight: 22
-                                        leftPadding: 8
-                                        rightPadding: 8
-
-                                        Timer {
-                                            id: copyResetTimer
-                                            interval: 1500
-                                            onTriggered: copyBtn.recentlyCopied = false
-                                        }
-
-                                        onClicked: {
-                                            bodyEdit.selectAll();
-                                            bodyEdit.copy();
-                                            bodyEdit.deselect();
-                                            copyBtn.recentlyCopied = true;
-                                            copyResetTimer.restart();
-                                        }
-
-                                        contentItem: Text {
-                                            text: copyBtn.text
-                                            font.family: Theme.fontFamily
-                                            font.pixelSize: 11
-                                            color: copyBtn.recentlyCopied ? Theme.highlight : Theme.disabledText
-                                            horizontalAlignment: Text.AlignHCenter
-                                            verticalAlignment: Text.AlignVCenter
-                                        }
-
-                                        background: Rectangle {
-                                            radius: Theme.smallSpacing
-                                            color: copyBtn.hovered ? Theme.alternateBackground : "transparent"
-                                            border.color: copyBtn.hovered ? Theme.separator : "transparent"
-                                        }
-                                    }
-                                }
-
-                                TextEdit {
-                                    id: bodyEdit
-                                    width: parent.width
-                                    text: body
-                                    readOnly: true
-                                    selectByMouse: true
-                                    selectionColor: Theme.selectionColor
-                                    selectedTextColor: Theme.text
-                                    wrapMode: TextEdit.Wrap
-                                    color: isError ? Theme.destructive : Theme.text
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 14
-                                }
-                            }
-                        }
                     }
 
-                    footer: Item {
-                        width: messageList.width
-                        height: chatWindow.isSending ? 52 : 8
-                        visible: true
+                    // Clean borderless Gemini editorial block for Assistant messages
+                    RowLayout {
+                        id: assistantBlock
+                        visible: !msgRow.isUser
+                        width: parent.width
+                        spacing: 14
 
                         Rectangle {
-                            visible: chatWindow.isSending
-                            anchors.left: parent.left
-                            anchors.top: parent.top
-                            anchors.topMargin: 6
-                            width: thinkingRow.implicitWidth + (Theme.cardPadH * 2)
-                            height: 36
-                            radius: Theme.bigRadius
-                            color: Theme.secondBackground
-                            border.color: Theme.cardBorder
-                            border.width: 1
+                            Layout.alignment: Qt.AlignTop
+                            Layout.topMargin: 2
+                            Layout.preferredWidth: 28
+                            Layout.preferredHeight: 28
+                            radius: 14
+                            color: isError ? Theme.destructiveSoft : (Theme.darkMode ? "#1E2E29" : "#E7F6F0")
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: "✦"
+                                color: isError ? Theme.destructive : "#0D7A58"
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 13
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            TextEdit {
+                                id: assistantBody
+                                Layout.fillWidth: true
+                                text: body
+                                readOnly: true
+                                selectByMouse: true
+                                selectionColor: Theme.selectionColor
+                                selectedTextColor: Theme.text
+                                wrapMode: TextEdit.Wrap
+                                color: isError ? Theme.destructive : Theme.text
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 14
+                            }
 
                             RowLayout {
-                                id: thinkingRow
-                                anchors.centerIn: parent
+                                visible: !isError
                                 spacing: 8
 
-                                BusyIndicator {
-                                    running: chatWindow.isSending
-                                    implicitWidth: 16
-                                    implicitHeight: 16
-                                }
+                                Button {
+                                    id: copyBtn
+                                    property bool recentlyCopied: false
+                                    text: recentlyCopied ? "Copied" : "Copy"
+                                    implicitHeight: 24
+                                    leftPadding: 10
+                                    rightPadding: 10
 
-                                Text {
-                                    text: "Odyssey is thinking..."
-                                    color: Theme.disabledText
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 13
+                                    Timer {
+                                        id: copyResetTimer
+                                        interval: 1500
+                                        onTriggered: copyBtn.recentlyCopied = false
+                                    }
+
+                                    onClicked: {
+                                        assistantBody.selectAll();
+                                        assistantBody.copy();
+                                        assistantBody.deselect();
+                                        copyBtn.recentlyCopied = true;
+                                        copyResetTimer.restart();
+                                    }
+
+                                    contentItem: Text {
+                                        text: copyBtn.text
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 11
+                                        color: copyBtn.recentlyCopied ? Theme.highlight : Theme.disabledText
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                    }
+
+                                    background: Rectangle {
+                                        radius: 12
+                                        color: copyBtn.hovered ? Theme.alternateBackground : "transparent"
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            // Confirmation banner (Deny left / Approve right per Cutefish design-rules.md)
+                footer: Item {
+                    width: messageList.width
+                    height: chatWindow.isSending ? 44 : 8
+
+                    RowLayout {
+                        visible: chatWindow.isSending
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 10
+
+                        BusyIndicator {
+                            running: chatWindow.isSending
+                            implicitWidth: 16
+                            implicitHeight: 16
+                        }
+
+                        Text {
+                            text: chatWindow.thinkMode ? "Odyssey is thinking deeply..." : "Odyssey is thinking..."
+                            color: Theme.disabledText
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 13
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom floating Gemini + iOS composer zone
+        ColumnLayout {
+            Layout.alignment: Qt.AlignHCenter
+            Layout.fillWidth: true
+            Layout.maximumWidth: 740
+            Layout.leftMargin: 20
+            Layout.rightMargin: 20
+            Layout.bottomMargin: 18
+            spacing: 8
+
+            // Confirmation card (when action requires approval)
             Rectangle {
                 visible: chatWindow.pendingConfirmationId.length > 0
                 Layout.fillWidth: true
-                height: 60
-                radius: Theme.bigRadius
+                height: 58
+                radius: 16
                 color: Theme.warningBg
                 border.color: Theme.warningBorder
                 border.width: 1
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: Theme.cardPadH
-                    anchors.rightMargin: Theme.cardPadH
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 14
                     spacing: 8
 
                     Text {
@@ -708,144 +676,112 @@ ApplicationWindow {
                     }
 
                     Button {
-                        id: denyBtn
                         text: "Deny"
-                        implicitHeight: 32
+                        implicitHeight: 30
                         leftPadding: 12
                         rightPadding: 12
                         onClicked: chatWindow.resolveConfirmation(false)
                         contentItem: Text {
-                            text: denyBtn.text
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 13
+                            text: parent.text
                             color: Theme.text
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 12
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                         }
                         background: Rectangle {
-                            radius: Theme.smallRadius
-                            color: denyBtn.down ? Theme.buttonPressed : Theme.secondBackground
+                            radius: 15
+                            color: Theme.secondBackground
                             border.color: Theme.separator
                             border.width: 1
                         }
                     }
 
                     Button {
-                        id: approveBtn
                         text: "Approve"
-                        implicitHeight: 32
+                        implicitHeight: 30
                         leftPadding: 14
                         rightPadding: 14
                         onClicked: chatWindow.resolveConfirmation(true)
                         contentItem: Text {
-                            text: approveBtn.text
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 13
-                            font.weight: Font.Medium
+                            text: parent.text
                             color: Theme.highlightedText
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 12
+                            font.weight: Font.Medium
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                         }
                         background: Rectangle {
-                            radius: Theme.smallRadius
-                            color: approveBtn.down ? Theme.highlightPressed : Theme.highlight
+                            radius: 15
+                            color: Theme.highlight
                         }
                     }
                 }
             }
 
-            // Privacy indicator when Screen Vision/OCR capture is armed
+            // Screen awareness privacy pill
             Rectangle {
                 visible: chatWindow.includeScreen
                 Layout.fillWidth: true
-                height: 32
-                radius: Theme.mediumRadius
+                height: 30
+                radius: 15
                 color: Theme.highlightSoft
                 border.color: Theme.highlightBorder
                 border.width: 1
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: Theme.cardPadH
-                    anchors.rightMargin: Theme.cardPadH
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 14
                     spacing: 8
 
                     Rectangle {
-                        width: 7
-                        height: 7
-                        radius: 3.5
+                        width: 6
+                        height: 6
+                        radius: 3
                         color: Theme.highlight
                     }
 
                     Text {
                         Layout.fillWidth: true
-                        text: "Screen awareness enabled — your current desktop screen will be shared with your next message."
+                        text: "Screen awareness enabled — desktop context will be attached to your next message."
                         color: Theme.highlight
                         font.family: Theme.fontFamily
-                        font.pixelSize: 12
+                        font.pixelSize: 11
                         elide: Text.ElideRight
                     }
                 }
             }
 
-            // Composer card
+            // Floating rounded iOS/Gemini composer pill
             Rectangle {
                 Layout.fillWidth: true
-                implicitHeight: Math.min(Math.max(inputScroll.implicitHeight + 16, 52), 136)
-                radius: Theme.bigRadius
+                implicitHeight: composerCol.implicitHeight + 20
+                radius: 24
                 color: Theme.secondBackground
-                border.color: chatInput.activeFocus ? Theme.highlight : Theme.fieldBorder
+                border.color: chatInput.activeFocus ? Theme.highlight : Theme.cardBorder
                 border.width: chatInput.activeFocus ? 1.5 : 1
 
-                RowLayout {
+                ColumnLayout {
+                    id: composerCol
                     anchors.fill: parent
-                    anchors.leftMargin: Theme.cardPadH
-                    anchors.rightMargin: 8
-                    anchors.topMargin: 8
-                    anchors.bottomMargin: 8
+                    anchors.leftMargin: 16
+                    anchors.rightMargin: 12
+                    anchors.topMargin: 10
+                    anchors.bottomMargin: 10
                     spacing: 8
-
-                    Button {
-                        id: chatScreenBtn
-                        Layout.alignment: Qt.AlignBottom
-                        text: chatWindow.includeScreen ? "Screen On" : "Screen"
-                        enabled: !chatWindow.isSending
-                        implicitHeight: 36
-                        leftPadding: 11
-                        rightPadding: 11
-                        onClicked: chatWindow.includeScreen = !chatWindow.includeScreen
-
-                        contentItem: Text {
-                            text: chatScreenBtn.text
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 12
-                            font.weight: Font.Medium
-                            color: chatWindow.includeScreen ? Theme.highlightedText : Theme.text
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                        }
-
-                        background: Rectangle {
-                            radius: Theme.smallRadius
-                            color: chatWindow.includeScreen
-                                ? (chatScreenBtn.down ? Theme.highlightPressed : Theme.highlight)
-                                : (chatScreenBtn.down ? Theme.buttonPressed : (chatScreenBtn.hovered ? Theme.buttonHovered : Theme.alternateBackground))
-                            border.color: chatWindow.includeScreen ? "transparent" : Theme.separator
-                            border.width: 1
-                        }
-                    }
 
                     ScrollView {
                         id: inputScroll
                         Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        implicitHeight: Math.min(Math.max(chatInput.contentHeight + 8, 36), 120)
+                        implicitHeight: Math.min(Math.max(chatInput.contentHeight + 4, 28), 110)
                         clip: true
 
                         TextArea {
                             id: chatInput
                             width: inputScroll.availableWidth
-                            placeholderText: "Message Odyssey..."
+                            placeholderText: chatWindow.thinkMode ? "Ask Odyssey to think through a problem..." : "Ask Odyssey..."
                             placeholderTextColor: Theme.placeholderText
                             color: Theme.text
                             selectionColor: Theme.selectionColor
@@ -864,30 +800,97 @@ ApplicationWindow {
                         }
                     }
 
-                    Button {
-                        id: sendBtn
-                        Layout.alignment: Qt.AlignBottom
-                        text: chatWindow.isSending ? "..." : "Send"
-                        enabled: !chatWindow.isSending && chatInput.text.trim().length > 0
-                        implicitWidth: 72
-                        implicitHeight: 36
-                        onClicked: chatWindow.submitCurrentInput()
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
 
-                        contentItem: Text {
-                            text: sendBtn.text
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 13
-                            font.weight: Font.Medium
-                            color: sendBtn.enabled ? Theme.highlightedText : Theme.disabledText
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
+                        // ChatGPT/Gemini style "Think" pill
+                        Button {
+                            id: thinkBtn
+                            text: "Think"
+                            enabled: !chatWindow.isSending
+                            implicitHeight: 30
+                            leftPadding: 12
+                            rightPadding: 12
+                            onClicked: chatWindow.thinkMode = !chatWindow.thinkMode
+
+                            contentItem: Text {
+                                text: thinkBtn.text
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 12
+                                font.weight: chatWindow.thinkMode ? Font.DemiBold : Font.Medium
+                                color: chatWindow.thinkMode ? Theme.highlightedText : Theme.text
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
+
+                            background: Rectangle {
+                                radius: 15
+                                color: chatWindow.thinkMode
+                                    ? (thinkBtn.down ? Theme.highlightPressed : Theme.highlight)
+                                    : (thinkBtn.down ? Theme.buttonPressed : (thinkBtn.hovered ? Theme.buttonHovered : Theme.alternateBackground))
+                                border.color: chatWindow.thinkMode ? "transparent" : Theme.separator
+                                border.width: 1
+                            }
                         }
 
-                        background: Rectangle {
-                            radius: Theme.smallRadius
-                            color: !sendBtn.enabled
-                                ? Theme.alternateBackground
-                                : (sendBtn.down ? Theme.highlightPressed : Theme.highlight)
+                        // On-demand Screen awareness pill
+                        Button {
+                            id: screenBtn
+                            text: "Screen"
+                            enabled: !chatWindow.isSending
+                            implicitHeight: 30
+                            leftPadding: 12
+                            rightPadding: 12
+                            onClicked: chatWindow.includeScreen = !chatWindow.includeScreen
+
+                            contentItem: Text {
+                                text: screenBtn.text
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 12
+                                font.weight: chatWindow.includeScreen ? Font.DemiBold : Font.Medium
+                                color: chatWindow.includeScreen ? Theme.highlightedText : Theme.text
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
+
+                            background: Rectangle {
+                                radius: 15
+                                color: chatWindow.includeScreen
+                                    ? (screenBtn.down ? Theme.highlightPressed : Theme.highlight)
+                                    : (screenBtn.down ? Theme.buttonPressed : (screenBtn.hovered ? Theme.buttonHovered : Theme.alternateBackground))
+                                border.color: chatWindow.includeScreen ? "transparent" : Theme.separator
+                                border.width: 1
+                            }
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        // Circular iOS Send button
+                        Button {
+                            id: sendBtn
+                            text: chatWindow.isSending ? "…" : "↑"
+                            enabled: !chatWindow.isSending && chatInput.text.trim().length > 0
+                            implicitWidth: 34
+                            implicitHeight: 34
+                            onClicked: chatWindow.submitCurrentInput()
+
+                            contentItem: Text {
+                                text: sendBtn.text
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 16
+                                font.weight: Font.Bold
+                                color: sendBtn.enabled ? Theme.highlightedText : Theme.disabledText
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
+
+                            background: Rectangle {
+                                radius: 17
+                                color: !sendBtn.enabled
+                                    ? Theme.alternateBackground
+                                    : (sendBtn.down ? Theme.highlightPressed : Theme.highlight)
+                            }
                         }
                     }
                 }

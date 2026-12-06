@@ -7,12 +7,13 @@ import theme
 Window {
     id: root
     title: "Odyssey Summon"
-    width: 640
-    height: replyDrawer.visible ? Math.min(256, Math.max(126, 68 + replyTextItem.implicitHeight + 28)) : 56
+    width: 660
+    height: replyDrawer.visible ? Math.min(276, Math.max(128, 68 + replyTextItem.implicitHeight + 30)) : 54
     x: Math.round((Screen.width - width) / 2)
-    y: Math.round(Screen.height * 0.22)
+    y: Math.round(Screen.height * 0.20)
     visible: true
-    flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Dialog
+    // Qt.Tool keeps Summon as an OS extension overlay instead of showing up as an app in the dock/taskbar.
+    flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
     color: "transparent"
 
     property string daemonUrl: "http://127.0.0.1:11435"
@@ -21,14 +22,15 @@ Window {
     property string replyPreview: ""
     property bool isRunning: false
     property bool includeScreen: false
+    property bool thinkMode: false
 
-    readonly property color glassFill: Theme.darkMode ? "#BD242428" : "#C4FFFFFF"
-    readonly property color glassBorder: Theme.darkMode ? "#33FFFFFF" : "#66FFFFFF"
-    readonly property color glassSpecular: Theme.darkMode ? "#38FFFFFF" : "#A6FFFFFF"
-    readonly property color pillFill: Theme.darkMode ? "#1FFFFFFF" : "#40FFFFFF"
-    readonly property color pillHover: Theme.darkMode ? "#2EFFFFFF" : "#66FFFFFF"
-    readonly property color pillPress: Theme.darkMode ? "#14FFFFFF" : "#80FFFFFF"
-    readonly property color pillBorder: Theme.darkMode ? "#24FFFFFF" : "#4DFFFFFF"
+    // Single clear Liquid Glass surface (no stacked milky nested layers)
+    readonly property color glassFill: Theme.darkMode ? "#781A1A20" : "#7EFFFFFF"
+    readonly property color glassBorder: Theme.darkMode ? "#40FFFFFF" : "#80FFFFFF"
+    readonly property color glassSpecular: Theme.darkMode ? "#52FFFFFF" : "#CCFFFFFF"
+    readonly property color pillHover: Theme.darkMode ? "#26FFFFFF" : "#38FFFFFF"
+    readonly property color pillPress: Theme.darkMode ? "#38FFFFFF" : "#55FFFFFF"
+    readonly property color pillBorder: Theme.darkMode ? "#28FFFFFF" : "#40000000"
 
     function refreshStatus() {
         var xhr = new XMLHttpRequest();
@@ -76,7 +78,7 @@ Window {
             return;
         root.isRunning = true;
         root.modelState = "waking";
-        root.loadingMessage = "Thinking...";
+        root.loadingMessage = root.thinkMode ? "Thinking deeply..." : "Thinking...";
         var xhr = new XMLHttpRequest();
         xhr.open("POST", daemonUrl + "/chat");
         xhr.setRequestHeader("Content-Type", "application/json");
@@ -103,7 +105,7 @@ Window {
         };
         xhr.send(JSON.stringify({
             prompt: trimmed,
-            model_tier: "fast",
+            model_tier: root.thinkMode ? "heavy" : "fast",
             session_id: "summon",
             include_screen: root.includeScreen
         }));
@@ -113,15 +115,12 @@ Window {
         if (root.isRunning)
             return;
         root.isRunning = true;
-        root.modelState = "waking";
-        root.loadingMessage = "Opening Odyssey Assistant...";
         var xhr = new XMLHttpRequest();
-        xhr.open("POST", daemonUrl + "/chat");
+        xhr.open("POST", daemonUrl + "/apps/open");
         xhr.setRequestHeader("Content-Type", "application/json");
         xhr.onreadystatechange = function() {
             if (xhr.readyState === XMLHttpRequest.DONE) {
                 root.isRunning = false;
-                root.modelState = "ready";
                 if (xhr.status === 200) {
                     Qt.quit();
                 } else {
@@ -129,11 +128,7 @@ Window {
                 }
             }
         };
-        xhr.send(JSON.stringify({
-            prompt: "open odyssey-chat",
-            model_tier: "fast",
-            session_id: "summon"
-        }));
+        xhr.send(JSON.stringify({ app_name: "odyssey-chat" }));
     }
 
     Component.onCompleted: {
@@ -149,12 +144,12 @@ Window {
     Rectangle {
         id: capsuleShell
         anchors.fill: parent
-        radius: replyDrawer.visible ? 18 : 22
+        radius: replyDrawer.visible ? 20 : 27
         color: root.glassFill
         border.color: root.glassBorder
         border.width: 1
 
-        // Subtle top specular Liquid Glass rim highlight
+        // Crisp top specular Liquid Glass rim highlight
         Rectangle {
             anchors.top: parent.top
             anchors.topMargin: 1
@@ -168,31 +163,31 @@ Window {
             anchors.fill: parent
             spacing: 0
 
-            // Compact Spotlight search row
+            // Compact Liquid Glass Spotlight search row
             RowLayout {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 54
-                Layout.leftMargin: 16
+                Layout.preferredHeight: 52
+                Layout.leftMargin: 18
                 Layout.rightMargin: 12
-                spacing: 10
+                spacing: 8
 
-                // Spotlight search magnifier glyph + live status dot
+                // Odyssey star emblem + live ready dot
                 Item {
                     Layout.preferredWidth: 20
                     Layout.preferredHeight: 20
 
                     Text {
                         anchors.centerIn: parent
-                        text: "⌕"
+                        text: "✦"
                         font.family: Theme.fontFamily
-                        font.pixelSize: 19
-                        color: Theme.disabledText
+                        font.pixelSize: 16
+                        color: root.thinkMode ? Theme.highlight : Theme.text
                     }
 
                     Rectangle {
-                        width: 6
-                        height: 6
-                        radius: 3
+                        width: 5
+                        height: 5
+                        radius: 2.5
                         anchors.right: parent.right
                         anchors.bottom: parent.bottom
                         color: root.modelState === "ready" ? Theme.readyDot : Theme.highlight
@@ -202,24 +197,57 @@ Window {
                 TextField {
                     id: promptInput
                     Layout.fillWidth: true
-                    placeholderText: root.includeScreen ? "Ask Odyssey about what's on your screen..." : "Spotlight · Ask Odyssey..."
+                    placeholderText: root.includeScreen
+                        ? "Ask Odyssey about your screen..."
+                        : (root.thinkMode ? "Ask Odyssey to think deeply..." : "Ask Odyssey anything...")
                     placeholderTextColor: Theme.placeholderText
                     color: Theme.text
                     selectionColor: Theme.selectionColor
                     selectedTextColor: Theme.text
                     font.family: Theme.fontFamily
-                    font.pixelSize: 16
+                    font.pixelSize: 15
                     background: Item {}
                     onAccepted: root.submitPrompt(text)
                 }
 
+                // ChatGPT-style "Think" toggle button
+                Button {
+                    id: thinkToggleBtn
+                    text: "Think"
+                    enabled: !root.isRunning
+                    implicitHeight: 28
+                    leftPadding: 10
+                    rightPadding: 10
+                    onClicked: root.thinkMode = !root.thinkMode
+
+                    contentItem: Text {
+                        text: thinkToggleBtn.text
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 12
+                        font.weight: root.thinkMode ? Font.DemiBold : Font.Medium
+                        color: root.thinkMode ? Theme.highlightedText : Theme.text
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+
+                    background: Rectangle {
+                        radius: 14
+                        color: root.thinkMode
+                            ? (thinkToggleBtn.down ? Theme.highlightPressed : Theme.highlight)
+                            : (thinkToggleBtn.down ? root.pillPress : (thinkToggleBtn.hovered ? root.pillHover : "transparent"))
+                        border.color: root.thinkMode ? "transparent" : root.pillBorder
+                        border.width: 1
+                    }
+                }
+
+                // On-demand Screen awareness toggle
                 Button {
                     id: screenToggleBtn
-                    text: root.includeScreen ? "Screen On" : "Screen"
+                    text: "Screen"
                     enabled: !root.isRunning
-                    implicitHeight: 30
-                    leftPadding: 11
-                    rightPadding: 11
+                    implicitHeight: 28
+                    leftPadding: 10
+                    rightPadding: 10
                     onClicked: root.includeScreen = !root.includeScreen
 
                     contentItem: Text {
@@ -233,10 +261,10 @@ Window {
                     }
 
                     background: Rectangle {
-                        radius: 15
+                        radius: 14
                         color: root.includeScreen
                             ? (screenToggleBtn.down ? Theme.highlightPressed : Theme.highlight)
-                            : (screenToggleBtn.down ? root.pillPress : (screenToggleBtn.hovered ? root.pillHover : root.pillFill))
+                            : (screenToggleBtn.down ? root.pillPress : (screenToggleBtn.hovered ? root.pillHover : "transparent"))
                         border.color: root.includeScreen ? "transparent" : root.pillBorder
                         border.width: 1
                     }
@@ -244,26 +272,25 @@ Window {
 
                 Button {
                     id: runBtn
-                    text: root.isRunning ? "..." : "Run"
+                    text: root.isRunning ? "…" : "↑"
                     visible: promptInput.text.trim().length > 0 || root.isRunning
                     enabled: !root.isRunning && promptInput.text.trim().length > 0
-                    implicitHeight: 30
-                    leftPadding: 13
-                    rightPadding: 13
+                    implicitWidth: 28
+                    implicitHeight: 28
                     onClicked: root.submitPrompt(promptInput.text)
 
                     contentItem: Text {
                         text: runBtn.text
                         font.family: Theme.fontFamily
-                        font.pixelSize: 12
-                        font.weight: Font.Medium
+                        font.pixelSize: 14
+                        font.weight: Font.Bold
                         color: Theme.highlightedText
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
 
                     background: Rectangle {
-                        radius: 15
+                        radius: 14
                         color: runBtn.down ? Theme.highlightPressed : Theme.highlight
                     }
                 }
@@ -272,9 +299,9 @@ Window {
                     id: openChatBtn
                     text: "Chat"
                     enabled: !root.isRunning
-                    implicitHeight: 30
-                    leftPadding: 12
-                    rightPadding: 12
+                    implicitHeight: 28
+                    leftPadding: 10
+                    rightPadding: 10
                     onClicked: root.openFullChat()
 
                     contentItem: Text {
@@ -288,36 +315,8 @@ Window {
                     }
 
                     background: Rectangle {
-                        radius: 15
-                        color: openChatBtn.down
-                            ? root.pillPress
-                            : (openChatBtn.hovered ? root.pillHover : root.pillFill)
-                        border.color: root.pillBorder
-                        border.width: 1
-                    }
-                }
-
-                Button {
-                    id: closeBtn
-                    text: "×"
-                    implicitWidth: 26
-                    implicitHeight: 26
-                    onClicked: Qt.quit()
-
-                    contentItem: Text {
-                        text: closeBtn.text
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 14
-                        color: Theme.disabledText
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-
-                    background: Rectangle {
-                        radius: 13
-                        color: closeBtn.down
-                            ? root.pillPress
-                            : (closeBtn.hovered ? root.pillHover : "transparent")
+                        radius: 14
+                        color: openChatBtn.down ? root.pillPress : (openChatBtn.hovered ? root.pillHover : "transparent")
                     }
                 }
             }
@@ -328,9 +327,10 @@ Window {
                 height: 1
                 visible: replyDrawer.visible
                 color: Theme.separator
+                opacity: 0.55
             }
 
-            // Translucent glass reply drawer
+            // Unified glass reply drawer
             Item {
                 id: replyDrawer
                 Layout.fillWidth: true
@@ -339,8 +339,8 @@ Window {
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 18
-                    anchors.rightMargin: 18
+                    anchors.leftMargin: 20
+                    anchors.rightMargin: 20
                     anchors.topMargin: 12
                     anchors.bottomMargin: 14
                     spacing: 10
@@ -367,6 +367,7 @@ Window {
                             color: Theme.text
                             font.family: Theme.fontFamily
                             font.pixelSize: 13
+                            lineHeight: 1.35
                             wrapMode: Text.Wrap
                         }
                     }
