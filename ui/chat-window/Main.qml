@@ -706,6 +706,49 @@ ApplicationWindow {
                 }
             }
 
+            // Single-line quick suggestions above chat input, left-aligned (hidden once conversation starts)
+            Row {
+                Layout.alignment: Qt.AlignLeft
+                Layout.bottomMargin: 2
+                spacing: 8
+                visible: messagesModel.count === 0 && !chatWindow.isSending
+
+                Repeater {
+                    model: [
+                        "Open YouTube on browser",
+                        "Switch to dark mode",
+                        "Summarize my recent files"
+                    ]
+
+                    delegate: Button {
+                        id: quickChipBtn
+                        text: modelData
+                        implicitHeight: 32
+                        leftPadding: 13
+                        rightPadding: 13
+                        onClicked: chatWindow.sendMessage(modelData)
+
+                        contentItem: Text {
+                            text: quickChipBtn.text
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 12
+                            color: Theme.text
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+
+                        background: Rectangle {
+                            radius: 16
+                            color: quickChipBtn.down
+                                ? Theme.highlightSoft
+                                : (quickChipBtn.hovered ? Theme.alternateBackground : Theme.secondBackground)
+                            border.color: quickChipBtn.hovered ? Theme.highlightBorder : Theme.cardBorder
+                            border.width: 1
+                        }
+                    }
+                }
+            }
+
             // Floating rounded iOS/Gemini composer pill
             Rectangle {
                 Layout.fillWidth: true
@@ -843,49 +886,6 @@ ApplicationWindow {
                                     ? Theme.alternateBackground
                                     : (sendBtn.down ? Theme.highlightPressed : Theme.highlight)
                             }
-                        }
-                    }
-                }
-            }
-
-            // Single-line quick suggestions below chat input (hidden once conversation starts)
-            Row {
-                Layout.alignment: Qt.AlignHCenter
-                Layout.topMargin: 2
-                spacing: 8
-                visible: messagesModel.count === 0 && !chatWindow.isSending
-
-                Repeater {
-                    model: [
-                        "Open YouTube on browser",
-                        "Switch to dark mode",
-                        "Summarize my recent files"
-                    ]
-
-                    delegate: Button {
-                        id: quickChipBtn
-                        text: modelData
-                        implicitHeight: 32
-                        leftPadding: 13
-                        rightPadding: 13
-                        onClicked: chatWindow.sendMessage(modelData)
-
-                        contentItem: Text {
-                            text: quickChipBtn.text
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 12
-                            color: Theme.text
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                        }
-
-                        background: Rectangle {
-                            radius: 16
-                            color: quickChipBtn.down
-                                ? Theme.highlightSoft
-                                : (quickChipBtn.hovered ? Theme.alternateBackground : Theme.secondBackground)
-                            border.color: quickChipBtn.hovered ? Theme.highlightBorder : Theme.cardBorder
-                            border.width: 1
                         }
                     }
                 }
