@@ -23,6 +23,7 @@ from odyssey_daemon.tools import (
     _handle_open_url,
     _handle_read_file_preview,
     _handle_set_dark_mode,
+    _handle_uninstall_package,
     _parse_desktop_file,
     _resolve_app,
     build_default_registry,
@@ -896,6 +897,71 @@ class TestToolsAndModelManager(unittest.TestCase):
                 with urllib.request.urlopen(run_req, timeout=5) as resp:
                     self.assertEqual(resp.status, 200)
                     self.assertTrue(json.loads(resp.read().decode("utf-8"))["dry_run"])
+            finally:
+                server.shutdown()
+                server.server_close()
+
+    def test_uninstall_package_and_appimage_removal(self) -> None:
+        from unittest import mock
+        import threading
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+
+        registry = build_default_registry()
+        self.assertEqual(registry.risk_map()["uninstall_package"], RiskLevel.CONFIRM_REQUIRED)
+
+        protected = _handle_uninstall_package({"package_name": "cutefish-compositor", "source": "apt"}, dry_run=True)
+        self.assertFalse(protected["executed"])
+        self.assertIn("Protected", protected["error"])
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            fake_home = Path(tmpdir)
+            dl_dir = fake_home / "Downloads"
+            dl_dir.mkdir()
+            src_app = dl_dir / "DemoTool.AppImage"
+            src_app.write_text("#!/bin/sh\necho hi\n", encoding="utf-8")
+
+            with mock.patch("odyssey_daemon.tools.Path.home", return_value=fake_home), mock.patch(
+                "odyssey_daemon.tools._extract_appimage_icon", return_value="application-x-executable"
+            ):
+                inst = _handle_install_appimage({"path": "DemoTool.AppImage", "name": "Demo Tool"}, dry_run=False)
+                self.assertTrue(inst["executed"])
+
+                listed = list_installed_packages(dry_run=True)
+                self.assertEqual(len(listed["appimage"]), 1)
+                self.assertEqual(listed["appimage"][0]["name"], "Demo Tool")
+                self.assertEqual(listed["appimage"][0]["package_name"], "odyssey-appimage-demo-tool")
+
+                uninst = _handle_uninstall_package(
+                    {"package_name": "odyssey-appimage-demo-tool", "source": "appimage"},
+                    dry_run=False,
+                )
+                self.assertTrue(uninst["executed"])
+                self.assertTrue(uninst["removed_binary"])
+                self.assertFalse(Path(inst["installed_path"]).exists())
+                self.assertFalse(Path(inst["desktop_file"]).exists())
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cfg = load_config(hardware_path=Path("/nonexistent/hardware.json"), dry_run=True)
+            cfg.history_path = Path(tmpdir) / "history.jsonl"
+            cfg.audit_log_path = Path(tmpdir) / "audit.jsonl"
+            service = OdysseyAgentService(cfg)
+            server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(service))
+            port = server.server_address[1]
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/packages/uninstall",
+                    data=json.dumps({"package_name": "gimp", "source": "apt"}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    body = json.loads(resp.read().decode("utf-8"))
+                    self.assertEqual(body["status"], "confirmation_required")
+                    self.assertTrue(body.get("confirmation_id"))
             finally:
                 server.shutdown()
                 server.server_close()

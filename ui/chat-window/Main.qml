@@ -222,16 +222,6 @@ ApplicationWindow {
         chatInput.forceActiveFocus();
     }
 
-    menuBar: MenuBar {
-        Menu {
-            title: "Odyssey"
-            MenuItem {
-                text: "About Odyssey Assistant"
-                onTriggered: aboutDialog.open()
-            }
-        }
-    }
-
     Dialog {
         id: aboutDialog
         modal: true
@@ -343,6 +333,12 @@ ApplicationWindow {
                     font.family: Theme.fontFamily
                     font.pixelSize: 17
                     font.weight: Font.DemiBold
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: aboutDialog.open()
+                    }
                 }
 
                 Button {
@@ -422,50 +418,6 @@ ApplicationWindow {
                     color: Theme.disabledText
                     font.family: Theme.fontFamily
                     font.pixelSize: 14
-                }
-
-                // iOS-style floating prompt pills
-                Flow {
-                    Layout.alignment: Qt.AlignHCenter
-                    Layout.fillWidth: true
-                    Layout.topMargin: 8
-                    spacing: 10
-
-                    Repeater {
-                        model: [
-                            "Open YouTube on browser",
-                            "Switch to dark mode",
-                            "Write a short cover letter",
-                            "Summarize my recent files"
-                        ]
-
-                        delegate: Button {
-                            id: chipBtn
-                            text: modelData
-                            implicitHeight: 38
-                            leftPadding: 16
-                            rightPadding: 16
-                            onClicked: chatWindow.sendMessage(modelData)
-
-                            contentItem: Text {
-                                text: chipBtn.text
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 13
-                                color: Theme.text
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
-                            }
-
-                            background: Rectangle {
-                                radius: 19
-                                color: chipBtn.down
-                                    ? Theme.highlightSoft
-                                    : (chipBtn.hovered ? Theme.alternateBackground : Theme.secondBackground)
-                                border.color: chipBtn.hovered ? Theme.highlightBorder : Theme.cardBorder
-                                border.width: 1
-                            }
-                        }
-                    }
                 }
             }
 
@@ -891,6 +843,49 @@ ApplicationWindow {
                                     ? Theme.alternateBackground
                                     : (sendBtn.down ? Theme.highlightPressed : Theme.highlight)
                             }
+                        }
+                    }
+                }
+            }
+
+            // Single-line quick suggestions below chat input (hidden once conversation starts)
+            Row {
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: 2
+                spacing: 8
+                visible: messagesModel.count === 0 && !chatWindow.isSending
+
+                Repeater {
+                    model: [
+                        "Open YouTube on browser",
+                        "Switch to dark mode",
+                        "Summarize my recent files"
+                    ]
+
+                    delegate: Button {
+                        id: quickChipBtn
+                        text: modelData
+                        implicitHeight: 32
+                        leftPadding: 13
+                        rightPadding: 13
+                        onClicked: chatWindow.sendMessage(modelData)
+
+                        contentItem: Text {
+                            text: quickChipBtn.text
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 12
+                            color: Theme.text
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+
+                        background: Rectangle {
+                            radius: 16
+                            color: quickChipBtn.down
+                                ? Theme.highlightSoft
+                                : (quickChipBtn.hovered ? Theme.alternateBackground : Theme.secondBackground)
+                            border.color: quickChipBtn.hovered ? Theme.highlightBorder : Theme.cardBorder
+                            border.width: 1
                         }
                     }
                 }

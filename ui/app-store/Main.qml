@@ -18,6 +18,8 @@ ApplicationWindow {
     property string activeSource: "all"        // all | apt | flatpak
     property string activeCategory: "discover" // discover | productivity | creative | media | developer | compatibility | installed
     property var installedMap: ({})
+    property var installedAppImages: []
+    property var installedFlatpaks: []
     property bool isSearching: false
     property bool isAskingAi: false
     property string installingPkg: ""
@@ -26,10 +28,12 @@ ApplicationWindow {
     property string aiRecommendation: ""
 
     property string pendingConfirmationId: ""
+    property string pendingActionType: "install"
     property string pendingAppName: ""
     property string pendingPackageName: ""
     property string pendingSource: ""
     property string pendingIconKey: ""
+    property string pendingIconPath: ""
     property string pendingReason: ""
 
     ListModel { id: appsModel }
@@ -108,6 +112,51 @@ ApplicationWindow {
                 appsModel.append(item);
             }
         }
+        if (storeWindow.activeCategory === "installed") {
+            var curatedSeen = {};
+            for (var c = 0; c < curatedCatalog.length; c++) {
+                curatedSeen[curatedCatalog[c].packageName] = true;
+            }
+            if (storeWindow.activeSource === "all") {
+                for (var a = 0; a < storeWindow.installedAppImages.length; a++) {
+                    var ai = storeWindow.installedAppImages[a];
+                    var aiName = ai.name || ai.package_name || "AppImage";
+                    appsModel.append({
+                        name: aiName,
+                        packageName: ai.package_name || aiName,
+                        appQuery: aiName,
+                        source: "appimage",
+                        category: "installed",
+                        iconKey: "",
+                        badge: aiName.slice(0, 2).toUpperCase(),
+                        badgeColor: "#0D7A58",
+                        iconPath: ai.icon || "",
+                        summary: "Installed AppImage"
+                    });
+                }
+            }
+            if (storeWindow.activeSource === "all" || storeWindow.activeSource === "flatpak") {
+                for (var f = 0; f < storeWindow.installedFlatpaks.length; f++) {
+                    var fpId = storeWindow.installedFlatpaks[f];
+                    if (curatedSeen[fpId]) {
+                        continue;
+                    }
+                    var fpShort = fpId.split(".").pop() || fpId;
+                    appsModel.append({
+                        name: fpShort,
+                        packageName: fpId,
+                        appQuery: fpShort,
+                        source: "flatpak",
+                        category: "installed",
+                        iconKey: "",
+                        badge: fpShort.slice(0, 2).toUpperCase(),
+                        badgeColor: "#3385FF",
+                        iconPath: "",
+                        summary: fpId
+                    });
+                }
+            }
+        }
     }
 
     function fetchInstalled() {
@@ -126,6 +175,14 @@ ApplicationWindow {
                     for (var j = 0; j < fpList.length; j++) {
                         nextMap[fpList[j]] = true;
                     }
+                    var aiList = data.appimage || [];
+                    for (var k = 0; k < aiList.length; k++) {
+                        if (aiList[k] && aiList[k].package_name) {
+                            nextMap[aiList[k].package_name] = true;
+                        }
+                    }
+                    storeWindow.installedAppImages = aiList;
+                    storeWindow.installedFlatpaks = fpList;
                     storeWindow.installedMap = nextMap;
                     if (storeWindow.activeCategory === "installed" && searchBox.text.trim().length === 0) {
                         storeWindow.populateCatalog();
@@ -281,10 +338,12 @@ ApplicationWindow {
                     var data = JSON.parse(xhr.responseText);
                     if (data.status === "confirmation_required") {
                         storeWindow.pendingConfirmationId = data.confirmation_id || "";
+                        storeWindow.pendingActionType = "install";
                         storeWindow.pendingAppName = appName || pkg;
                         storeWindow.pendingPackageName = pkg;
                         storeWindow.pendingSource = source;
                         storeWindow.pendingIconKey = iconKey || "";
+                        storeWindow.pendingIconPath = "";
                         storeWindow.pendingReason = data.reason || ("Install " + (appName || pkg) + " via " + source.toUpperCase() + "?");
                         confirmSheet.open();
                     } else if (data.status === "executed") {
@@ -307,9 +366,56 @@ ApplicationWindow {
         xhr.send(JSON.stringify({ package_name: pkg, source: source }));
     }
 
+    function requestUninstall(appName, pkg, source, iconKey, iconPath) {
+        if (storeWindow.installingPkg.length > 0) {
+            return;
+        }
+        storeWindow.installStatusIsError = false;
+        storeWindow.installStatusText = "";
+        var xhr = new XMLHttpRequest();
+        xhr.open("POST", storeWindow.daemonUrl + "/packages/uninstall");
+        xhr.setRequestHeader("Content-Type", "application/json");
+        xhr.onreadystatechange = function() {
+            if (xhr.readyState !== XMLHttpRequest.DONE) {
+                return;
+            }
+            if (xhr.status === 200) {
+                try {
+                    var data = JSON.parse(xhr.responseText);
+                    if (data.status === "confirmation_required") {
+                        storeWindow.pendingConfirmationId = data.confirmation_id || "";
+                        storeWindow.pendingActionType = "uninstall";
+                        storeWindow.pendingAppName = appName || pkg;
+                        storeWindow.pendingPackageName = pkg;
+                        storeWindow.pendingSource = source;
+                        storeWindow.pendingIconKey = iconKey || "";
+                        storeWindow.pendingIconPath = iconPath || "";
+                        storeWindow.pendingReason = "Delete " + (appName || pkg) + " (" + source.toUpperCase() + ") from this system?";
+                        confirmSheet.open();
+                    } else if (data.status === "executed") {
+                        storeWindow.installStatusIsError = false;
+                        storeWindow.installStatusText = "Deleted " + (appName || pkg) + ".";
+                        storeWindow.fetchInstalled();
+                    } else {
+                        storeWindow.installStatusIsError = true;
+                        storeWindow.installStatusText = data.reason || "Delete request was blocked.";
+                    }
+                } catch (e) {
+                    storeWindow.installStatusIsError = true;
+                    storeWindow.installStatusText = "Invalid daemon response.";
+                }
+            } else {
+                storeWindow.installStatusIsError = true;
+                storeWindow.installStatusText = "Could not delete app (HTTP " + xhr.status + ").";
+            }
+        };
+        xhr.send(JSON.stringify({ package_name: pkg, source: source }));
+    }
+
     function resolveConfirmation(approved) {
         var confId = storeWindow.pendingConfirmationId;
         var pkg = storeWindow.pendingPackageName;
+        var isUninstall = storeWindow.pendingActionType === "uninstall";
         confirmSheet.close();
         if (!confId) {
             return;
@@ -317,7 +423,7 @@ ApplicationWindow {
         if (approved) {
             storeWindow.installingPkg = pkg;
             storeWindow.installStatusIsError = false;
-            storeWindow.installStatusText = "Installing " + (storeWindow.pendingAppName || pkg) + "...";
+            storeWindow.installStatusText = (isUninstall ? "Deleting " : "Installing ") + (storeWindow.pendingAppName || pkg) + "...";
         }
         var xhr = new XMLHttpRequest();
         xhr.open("POST", storeWindow.daemonUrl + "/confirm");
@@ -330,7 +436,7 @@ ApplicationWindow {
             if (!approved) {
                 storeWindow.installingPkg = "";
                 storeWindow.installStatusIsError = false;
-                storeWindow.installStatusText = "Installation cancelled.";
+                storeWindow.installStatusText = isUninstall ? "Deletion cancelled." : "Installation cancelled.";
                 return;
             }
             if (xhr.status === 200) {
@@ -344,11 +450,11 @@ ApplicationWindow {
                     var out = res.output || {};
                     if (out.executed || out.dry_run) {
                         storeWindow.installStatusIsError = false;
-                        storeWindow.installStatusText = "Installed " + (out.package_name || pkg) + ".";
+                        storeWindow.installStatusText = (isUninstall ? "Deleted " : "Installed ") + (out.name || out.package_name || pkg) + ".";
                         storeWindow.fetchInstalled();
                     } else {
                         storeWindow.installStatusIsError = true;
-                        storeWindow.installStatusText = "Install failed: " + (out.stderr || out.error || ("exit code " + out.returncode));
+                        storeWindow.installStatusText = (isUninstall ? "Delete failed: " : "Install failed: ") + (out.stderr || out.error || ("exit code " + out.returncode));
                     }
                 } catch (e) {
                     storeWindow.installingPkg = "";
@@ -434,7 +540,7 @@ ApplicationWindow {
                     Image {
                         id: sheetIconImg
                         anchors.fill: parent
-                        source: storeWindow.iconUrlFor(storeWindow.pendingIconKey, "")
+                        source: storeWindow.iconUrlFor(storeWindow.pendingIconKey, storeWindow.pendingIconPath)
                         fillMode: Image.PreserveAspectFit
                         visible: status === Image.Ready
                     }
@@ -455,7 +561,7 @@ ApplicationWindow {
                     spacing: 4
 
                     Label {
-                        text: "Install " + storeWindow.pendingAppName + "?"
+                        text: (storeWindow.pendingActionType === "uninstall" ? "Delete " : "Install ") + storeWindow.pendingAppName + "?"
                         color: Theme.text
                         font.family: Theme.fontFamily
                         font.pixelSize: 16
@@ -517,7 +623,7 @@ ApplicationWindow {
 
                 Button {
                     id: sheetInstallBtn
-                    text: "Install"
+                    text: storeWindow.pendingActionType === "uninstall" ? "Delete" : "Install"
                     implicitHeight: 34
                     leftPadding: 18
                     rightPadding: 18
@@ -535,7 +641,9 @@ ApplicationWindow {
 
                     background: Rectangle {
                         radius: Theme.smallRadius
-                        color: sheetInstallBtn.down ? Theme.highlightPressed : Theme.highlight
+                        color: storeWindow.pendingActionType === "uninstall"
+                            ? Theme.destructive
+                            : (sheetInstallBtn.down ? Theme.highlightPressed : Theme.highlight)
                     }
                 }
             }
@@ -1064,7 +1172,7 @@ ApplicationWindow {
                                         }
 
                                         Text {
-                                            text: source === "flatpak" ? "Flathub" : "APT"
+                                            text: source === "flatpak" ? "Flathub" : (source === "appimage" ? "AppImage" : "APT")
                                             color: Theme.disabledText
                                             font.family: Theme.fontFamily
                                             font.pixelSize: 10
@@ -1078,6 +1186,33 @@ ApplicationWindow {
                                         font.family: Theme.fontFamily
                                         font.pixelSize: 12
                                         elide: Text.ElideRight
+                                    }
+                                }
+
+                                Button {
+                                    id: pillDeleteBtn
+                                    text: "Delete"
+                                    visible: parent.parent.isInstalled && !parent.parent.isBusyHere
+                                    enabled: storeWindow.installingPkg.length === 0
+                                    implicitWidth: 64
+                                    implicitHeight: 30
+                                    onClicked: storeWindow.requestUninstall(name, packageName, source, iconKey, iconPath)
+
+                                    contentItem: Text {
+                                        text: pillDeleteBtn.text
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 12
+                                        font.weight: Font.Medium
+                                        color: Theme.destructive
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                    }
+
+                                    background: Rectangle {
+                                        radius: 15
+                                        color: pillDeleteBtn.down ? Theme.buttonPressed : (pillDeleteBtn.hovered ? Theme.destructiveSoft : "transparent")
+                                        border.color: Theme.destructiveBorder
+                                        border.width: 1
                                     }
                                 }
 

@@ -516,6 +516,33 @@ class OdysseyAgentService:
             return {"status": "executed", "package_name": pkg, "source": source, "output": output}
         return {"status": "blocked", "package_name": pkg, "source": source, "reason": decision.reason}
 
+    def handle_package_uninstall(self, body: Dict[str, Any]) -> Dict[str, Any]:
+        """Queue an app uninstall/delete directly through PermissionGate (CONFIRM_REQUIRED)."""
+        pkg = str(body.get("package_name", "")).strip()
+        source = str(body.get("source", "")).strip().lower()
+        if not pkg:
+            raise ValueError("package_name is required")
+        if source not in {"apt", "flatpak", "appimage"}:
+            raise ValueError(f"Unsupported source '{source}' (must be 'apt', 'flatpak', or 'appimage')")
+        if source != "appimage" and not _PACKAGE_NAME_RE.fullmatch(pkg):
+            raise ValueError(f"Invalid package_name '{pkg}'")
+
+        args = {"package_name": pkg, "source": source}
+        decision = self.gate.evaluate("uninstall_package", args)
+        if decision.requires_confirmation:
+            return {
+                "status": "confirmation_required",
+                "confirmation_id": decision.confirmation_id,
+                "reason": decision.reason,
+                "package_name": pkg,
+                "source": source,
+            }
+        if decision.allowed:
+            output = self.registry.execute("uninstall_package", args, dry_run=self.config.dry_run)
+            self.gate.record_audit("uninstall_package", args, status="executed")
+            return {"status": "executed", "package_name": pkg, "source": source, "output": output}
+        return {"status": "blocked", "package_name": pkg, "source": source, "reason": decision.reason}
+
     def install_status(self) -> Dict[str, Any]:
         """Return non-blocking background package install progress."""
         with self._install_lock:
@@ -739,6 +766,9 @@ def make_handler(service: OdysseyAgentService):
                     return
                 if self.path == "/packages/install":
                     self._send_json(HTTPStatus.OK, service.handle_package_install(body))
+                    return
+                if self.path == "/packages/uninstall":
+                    self._send_json(HTTPStatus.OK, service.handle_package_uninstall(body))
                     return
                 if self.path == "/apps/open":
                     self._send_json(HTTPStatus.OK, service.handle_open_app(body))

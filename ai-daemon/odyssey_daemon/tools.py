@@ -754,10 +754,62 @@ def resolve_package_icon(package_name: str, app_name: str = "") -> str:
     return ""
 
 
+def _parse_desktop_kv(desktop_file: Path) -> Dict[str, str]:
+    values: Dict[str, str] = {}
+    try:
+        for line in desktop_file.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or line.startswith("[") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            values.setdefault(k.strip(), v.strip())
+    except OSError:
+        pass
+    return values
+
+
+def _list_installed_appimages() -> List[Dict[str, str]]:
+    """Discover AppImages installed into the desktop app drawer."""
+    home = Path.home().resolve()
+    desktop_dir = home / ".local/share/applications"
+    icons_dir = home / ".local/share/icons/hicolor/scalable/apps"
+    items: List[Dict[str, str]] = []
+    if not desktop_dir.is_dir():
+        return items
+
+    for desktop_file in sorted(desktop_dir.glob("odyssey-appimage-*.desktop")):
+        kv = _parse_desktop_kv(desktop_file)
+        name = kv.get("Name") or desktop_file.stem.replace("odyssey-appimage-", "").replace("-", " ").title()
+        raw_exec = kv.get("Exec", "").strip()
+        if raw_exec.startswith('"') and raw_exec.endswith('"') and len(raw_exec) >= 2:
+            raw_exec = raw_exec[1:-1]
+        icon_val = kv.get("Icon", "").strip()
+        icon_url = ""
+        if icon_val:
+            if icon_dir_hit := next(
+                (p for ext in (".svg", ".png", ".xpm") if (p := icons_dir / f"{icon_val}{ext}").is_file()),
+                None,
+            ):
+                icon_url = icon_dir_hit.as_uri()
+            else:
+                icon_url = resolve_package_icon(icon_val, name)
+        items.append(
+            {
+                "name": name,
+                "package_name": desktop_file.stem,
+                "source": "appimage",
+                "installed_path": raw_exec,
+                "desktop_file": str(desktop_file),
+                "icon": icon_url,
+            }
+        )
+    return items
+
+
 def list_installed_packages(dry_run: bool = False) -> Dict[str, Any]:
-    """List installed Debian APT packages and Flatpak application IDs."""
+    """List installed Debian APT packages, Flatpak application IDs, and AppImages."""
     if dry_run:
-        return {"apt": [], "flatpak": [], "dry_run": True}
+        return {"apt": [], "flatpak": [], "appimage": _list_installed_appimages(), "dry_run": True}
 
     apt_pkgs: List[str] = []
     if shutil.which("dpkg-query") is not None:
@@ -775,7 +827,7 @@ def list_installed_packages(dry_run: bool = False) -> Dict[str, Any]:
                 if line.strip() and line.strip().lower() != "application id"
             ]
 
-    return {"apt": apt_pkgs, "flatpak": flatpak_apps, "dry_run": False}
+    return {"apt": apt_pkgs, "flatpak": flatpak_apps, "appimage": _list_installed_appimages(), "dry_run": False}
 
 
 def capture_screen(dry_run: bool = False) -> Dict[str, Any]:
@@ -1081,6 +1133,186 @@ def _handle_install_package(args: Dict[str, Any], dry_run: bool) -> Dict[str, An
     return {"package_name": pkg, "source": source, **result}
 
 
+_PROTECTED_SYSTEM_PREFIXES = (
+    "cutefish-",
+    "odyssey-",
+    "systemd",
+    "linux-",
+    "libc",
+    "python3",
+    "qt6-",
+    "qml",
+    "openssh-",
+    "dbus",
+    "apt",
+    "dpkg",
+)
+_PROTECTED_SYSTEM_EXACT = {"bash", "sudo", "network-manager", "cutefish", "systemd", "dbus", "apt", "dpkg"}
+
+
+def _is_protected_system_package(pkg: str) -> bool:
+    lowered = pkg.strip().lower()
+    if lowered in _PROTECTED_SYSTEM_EXACT:
+        return True
+    return any(lowered.startswith(prefix) for prefix in _PROTECTED_SYSTEM_PREFIXES)
+
+
+def _sync_sys_applications(desktop_dir: Path | None = None) -> None:
+    if desktop_dir is not None and shutil.which("update-desktop-database") is not None:
+        _run_command(["update-desktop-database", str(desktop_dir)], dry_run=False, timeout=10)
+    sys_apps = Path("/Applications")
+    if sys_apps.is_dir() and os.access(sys_apps, os.W_OK | os.X_OK):
+        for sync_script in (
+            Path("/mnt/odyssey/desktop/scripts/sync-applications-folder.py"),
+            Path("/usr/share/odyssey/sync-applications-folder.py"),
+        ):
+            if sync_script.is_file():
+                _run_command(["python3", str(sync_script), str(sys_apps)], dry_run=False, timeout=10)
+                break
+
+
+def _uninstall_appimage(pkg: str, dry_run: bool) -> Dict[str, Any]:
+    home = Path.home().resolve()
+    desktop_dir = home / ".local/share/applications"
+    icons_dir = home / ".local/share/icons/hicolor/scalable/apps"
+    query = pkg.strip().lower()
+    slug_query = re.sub(r"[^a-z0-9]+", "-", query).strip("-")
+
+    matched: Path | None = None
+    kv: Dict[str, str] = {}
+    if desktop_dir.is_dir():
+        for cand in sorted(desktop_dir.glob("odyssey-appimage-*.desktop")):
+            entry_kv = _parse_desktop_kv(cand)
+            app_name = entry_kv.get("Name", "").strip().lower()
+            stem_slug = cand.stem.replace("odyssey-appimage-", "").lower()
+            if (
+                cand.stem.lower() == query
+                or app_name == query
+                or stem_slug == slug_query
+            ):
+                matched = cand
+                kv = entry_kv
+                break
+
+    if matched is None:
+        return {"package_name": pkg, "source": "appimage", "executed": False, "error": f"Installed AppImage '{pkg}' not found."}
+
+    display_name = kv.get("Name") or pkg
+    if dry_run:
+        return {"package_name": matched.stem, "name": display_name, "source": "appimage", "executed": False, "dry_run": True}
+
+    raw_exec = kv.get("Exec", "").strip()
+    if raw_exec.startswith('"') and raw_exec.endswith('"') and len(raw_exec) >= 2:
+        raw_exec = raw_exec[1:-1]
+
+    removed_binary = False
+    if raw_exec:
+        bin_path = Path(raw_exec)
+        try:
+            resolved_bin = bin_path.resolve(strict=False)
+        except OSError:
+            resolved_bin = bin_path
+        home_apps = home / "Applications"
+        sys_apps = Path("/Applications")
+        allowed_app_roots = [home_apps, sys_apps]
+        for root in list(allowed_app_roots):
+            try:
+                allowed_app_roots.append(root.resolve(strict=False))
+            except OSError:
+                pass
+        if any(root in resolved_bin.parents for root in allowed_app_roots) and resolved_bin.is_file():
+            resolved_bin.unlink()
+            removed_binary = True
+
+    icon_val = kv.get("Icon", "").strip()
+    slug = matched.stem.replace("odyssey-appimage-", "")
+    if icons_dir.is_dir():
+        for pat_base in {icon_val, f"odyssey-appimage-{slug}"} - {""}:
+            for icon_file in icons_dir.glob(f"{pat_base}.*"):
+                try:
+                    if icon_file.is_file():
+                        icon_file.unlink()
+                except OSError:
+                    pass
+
+    try:
+        matched.unlink()
+    except OSError as exc:
+        return {"package_name": matched.stem, "source": "appimage", "executed": False, "error": str(exc)}
+
+    sys_apps = Path("/Applications")
+    if sys_apps.is_dir() and os.access(sys_apps, os.W_OK | os.X_OK):
+        safe_link = re.sub(r"[/\x00]+", "-", display_name).strip()
+        if safe_link:
+            link_path = sys_apps / f"{safe_link}.desktop"
+            if link_path.is_symlink():
+                try:
+                    link_path.unlink()
+                except OSError:
+                    pass
+
+    _sync_sys_applications(desktop_dir)
+    return {
+        "package_name": matched.stem,
+        "name": display_name,
+        "source": "appimage",
+        "executed": True,
+        "removed_binary": removed_binary,
+    }
+
+
+def _handle_uninstall_package(args: Dict[str, Any], dry_run: bool) -> Dict[str, Any]:
+    pkg = str(args.get("package_name", "")).strip()
+    source = str(args.get("source", "")).strip().lower()
+    if not pkg:
+        return {"executed": False, "error": "package_name is required"}
+
+    # Check if targeting an installed AppImage explicitly or by matching desktop entry
+    if source == "appimage" or (not source and pkg.lower().startswith("odyssey-appimage-")):
+        return _uninstall_appimage(pkg, dry_run=dry_run)
+
+    if not source:
+        res_app = _uninstall_appimage(pkg, dry_run=dry_run)
+        if res_app.get("executed") or res_app.get("dry_run"):
+            return res_app
+        source = "apt"
+
+    if not _PACKAGE_NAME_RE.fullmatch(pkg):
+        return {"package_name": pkg, "executed": False, "error": f"Invalid package name '{pkg}'."}
+
+    if _is_protected_system_package(pkg):
+        return {
+            "package_name": pkg,
+            "source": source,
+            "executed": False,
+            "error": f"Protected system package '{pkg}' cannot be uninstalled.",
+        }
+
+    if source not in {"apt", "flatpak"}:
+        return {"package_name": pkg, "executed": False, "error": f"Unsupported package source '{source}'."}
+
+    if dry_run:
+        return {"package_name": pkg, "source": source, "queued": True, "dry_run": True}
+
+    if source == "flatpak":
+        res = _run_command(["flatpak", "uninstall", "--user", "-y", "--noninteractive", pkg], dry_run=False, timeout=180)
+        if not res.get("executed"):
+            res = _run_command(["flatpak", "uninstall", "-y", "--noninteractive", pkg], dry_run=False, timeout=180)
+        if res.get("executed"):
+            _sync_sys_applications()
+        return {"package_name": pkg, "source": source, **res}
+
+    if shutil.which("sudo") is not None:
+        cmd = ["sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "remove", "-y", pkg]
+    else:
+        cmd = ["pkexec", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "remove", "-y", pkg]
+
+    res = _run_command(cmd, dry_run=False, timeout=300)
+    if res.get("executed"):
+        _sync_sys_applications()
+    return {"package_name": pkg, "source": source, **res}
+
+
 def summarize_tool_results(tool_results: List[Dict[str, Any]]) -> str:
     """Synthesize a concise human-readable reply when the model returns tool calls with empty text."""
     if not tool_results:
@@ -1172,6 +1404,11 @@ def summarize_tool_results(tool_results: List[Dict[str, Any]]) -> str:
                 parts.append(f"Couldn't add AppImage: {output.get('error') or 'install failed'}.")
             else:
                 parts.append(f"Added {output.get('name', 'AppImage')} to the app drawer.")
+        elif tool == "uninstall_package":
+            if failed_live:
+                parts.append(f"Couldn't remove {output.get('package_name')}: {output.get('error') or 'uninstall failed'}.")
+            else:
+                parts.append(f"Uninstalled {output.get('name') or output.get('package_name', 'app')}.")
         else:
             parts.append(f"Completed {tool}.")
     return " ".join(parts)
@@ -1374,9 +1611,6 @@ def _handle_install_appimage(args: Dict[str, Any], dry_run: bool) -> Dict[str, A
     )
     desktop_file.chmod(0o644)
 
-    if shutil.which("update-desktop-database") is not None:
-        _run_command(["update-desktop-database", str(desktop_dir)], dry_run=False, timeout=10)
-
     sys_apps = Path("/Applications")
     if sys_apps.is_dir() and os.access(sys_apps, os.W_OK | os.X_OK):
         safe_link = re.sub(r"[/\x00]+", "-", display_name).strip() or slug
@@ -1388,13 +1622,7 @@ def _handle_install_appimage(args: Dict[str, Any], dry_run: bool) -> Dict[str, A
                 link_path.symlink_to(desktop_file)
         except OSError:
             pass
-        for sync_script in (
-            Path("/mnt/odyssey/desktop/scripts/sync-applications-folder.py"),
-            Path("/usr/share/odyssey/sync-applications-folder.py"),
-        ):
-            if sync_script.is_file():
-                _run_command(["python3", str(sync_script), str(sys_apps)], dry_run=False, timeout=10)
-                break
+    _sync_sys_applications(desktop_dir)
 
     return {
         "executed": True,
@@ -1701,6 +1929,31 @@ def build_default_registry() -> ToolRegistry:
                     "additionalProperties": False,
                 },
                 handler=_handle_install_appimage,
+            ),
+            ToolDefinition(
+                name="uninstall_package",
+                description=(
+                    "Uninstall or delete a user-installed application (APT package, Flatpak app, or installed AppImage). "
+                    "Requires user confirmation and blocks removing core system packages."
+                ),
+                risk_level=RiskLevel.CONFIRM_REQUIRED,
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "package_name": {
+                            "type": "string",
+                            "description": "Package name, Flatpak ID, or installed AppImage name/ID.",
+                        },
+                        "source": {
+                            "type": "string",
+                            "enum": ["apt", "flatpak", "appimage"],
+                            "description": "Optional package source ('apt', 'flatpak', or 'appimage').",
+                        },
+                    },
+                    "required": ["package_name"],
+                    "additionalProperties": False,
+                },
+                handler=_handle_uninstall_package,
             ),
         ]
     )
