@@ -108,6 +108,9 @@ fi
 if [[ -f "${REPO_ROOT}/desktop/scripts/patch-cutefish-about.py" ]]; then
     cp "${REPO_ROOT}/desktop/scripts/patch-cutefish-about.py" config/includes.chroot/usr/share/odyssey/patch-cutefish-about.py
 fi
+if [[ -f "${REPO_ROOT}/desktop/scripts/sync-applications-folder.py" ]]; then
+    cp "${REPO_ROOT}/desktop/scripts/sync-applications-folder.py" config/includes.chroot/usr/share/odyssey/sync-applications-folder.py
+fi
 
 # Inject locally built .deb packages (odyssey-daemon, odyssey-ui, odyssey-desktop) if present.
 if compgen -G "${DIST_DIR}/odyssey-*.deb" > /dev/null; then
@@ -133,6 +136,10 @@ if [[ -d /usr/share/cutefish-settings/images ]] && [[ -f /usr/share/odyssey/odys
 fi
 if [[ -x /usr/bin/cutefish-settings ]] && [[ -f /usr/share/odyssey/patch-cutefish-about.py ]]; then
     python3 /usr/share/odyssey/patch-cutefish-about.py /usr/bin/cutefish-settings || true
+fi
+if [[ -f /usr/share/odyssey/sync-applications-folder.py ]]; then
+    install -d -m 0775 -g sudo /Applications || true
+    python3 /usr/share/odyssey/sync-applications-folder.py /Applications || true
 fi
 cat > /etc/os-release <<'OSREL'
 PRETTY_NAME="Odyssey OS 0.2"

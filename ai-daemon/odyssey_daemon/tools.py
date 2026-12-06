@@ -1216,6 +1216,108 @@ def _extract_appimage_icon(appimage_path: Path, slug: str) -> str:
         shutil.rmtree(extract_root, ignore_errors=True)
 
 
+def _is_allowed_appimage_path(path: Path) -> bool:
+    """Allow AppImage files inside $HOME, /Applications, /tmp, or removable media."""
+    home = Path.home().resolve()
+    allowed_roots = [home, Path("/Applications"), Path("/tmp"), Path("/media"), Path("/run/media")]
+    resolved_roots: list[Path] = []
+    for root in allowed_roots:
+        resolved_roots.append(root)
+        try:
+            resolved_roots.append(root.resolve(strict=False))
+        except OSError:
+            pass
+
+    candidates = [path]
+    try:
+        candidates.append(path.resolve(strict=False))
+    except OSError:
+        pass
+
+    for cand in candidates:
+        for root in resolved_roots:
+            if cand == root or root in cand.parents:
+                return True
+    return False
+
+
+def _resolve_appimage_path(raw_path: str, custom_name: str = "") -> tuple[Path | None, str | None]:
+    """Locate an existing .AppImage across allowed folders, handling LLM placeholders."""
+    home = Path.home().resolve()
+    expanded = Path(raw_path).expanduser()
+
+    if expanded.is_absolute():
+        if not _is_allowed_appimage_path(expanded):
+            return None, "Access denied outside allowed directories."
+        direct_candidates = [expanded]
+    else:
+        direct_candidates = [
+            home / "Downloads" / expanded,
+            home / expanded,
+            Path("/Applications") / expanded,
+            home / "Desktop" / expanded,
+            home / "Applications" / expanded,
+        ]
+
+    for cand in direct_candidates:
+        try:
+            if cand.exists():
+                resolved = cand.resolve(strict=True)
+                if not _is_allowed_appimage_path(resolved):
+                    return None, "Access denied outside allowed directories."
+                if resolved.is_file():
+                    return resolved, None
+                return None, f"Target is not a regular file: '{resolved}'."
+        except OSError:
+            continue
+
+    # Model sometimes invents placeholder paths like applications/appname.AppImage;
+    # scan standard AppImage locations before failing.
+    search_dirs = [Path("/Applications"), home / "Downloads", home / "Desktop", home / "Applications"]
+    discovered: list[Path] = []
+    seen: set[Path] = set()
+    for folder in search_dirs:
+        if not folder.is_dir():
+            continue
+        for item in sorted(folder.iterdir()):
+            try:
+                if item.is_file() and item.name.lower().endswith(".appimage"):
+                    res = item.resolve(strict=True)
+                    if res not in seen and _is_allowed_appimage_path(res):
+                        seen.add(res)
+                        discovered.append(res)
+            except OSError:
+                continue
+
+    if not discovered:
+        return None, f"AppImage not found: '{raw_path}'."
+
+    hints = [h for h in (custom_name.strip().lower(), Path(raw_path).stem.lower()) if h and h not in {"app", "appname", "appimage", "appimagefile", "your-appimage-file"}]
+    for hint in hints:
+        matched = [p for p in discovered if hint in p.stem.lower()]
+        if len(matched) == 1:
+            return matched[0], None
+
+    if len(discovered) == 1:
+        return discovered[0], None
+
+    available = ", ".join(str(p) for p in discovered[:8])
+    return None, f"AppImage not found: '{raw_path}'. Available AppImages: {available}"
+
+
+def _clean_appimage_display_name(dest: Path, custom_name: str) -> str:
+    if custom_name:
+        return custom_name
+    stem = re.sub(
+        r"[-_ ]+(?:v?\d+(?:\.\d+)+|aarch64|arm64|x86_64|amd64|linux).*$",
+        "",
+        dest.stem,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(r"[-_]+", " ", stem or dest.stem).strip()
+    return cleaned or dest.stem
+
+
 def _handle_install_appimage(args: Dict[str, Any], dry_run: bool) -> Dict[str, Any]:
     raw_path = str(args.get("path", "")).strip()
     custom_name = str(args.get("name", "")).strip()
@@ -1225,20 +1327,9 @@ def _handle_install_appimage(args: Dict[str, Any], dry_run: bool) -> Dict[str, A
     if not raw_path.lower().endswith(".appimage"):
         return {"path": raw_path, "executed": False, "error": "Target file must end with .AppImage."}
 
-    home = Path.home().resolve()
     expanded = Path(raw_path).expanduser()
-    if expanded.is_absolute():
-        candidate = expanded
-    else:
-        dl_candidate = home / "Downloads" / expanded
-        candidate = dl_candidate if dl_candidate.exists() else (home / expanded)
-
-    try:
-        resolved_prelim = candidate.resolve(strict=False)
-    except OSError:
-        resolved_prelim = candidate
-    if resolved_prelim != home and home not in resolved_prelim.parents:
-        return {"path": raw_path, "executed": False, "error": "Access denied outside home directory."}
+    if expanded.is_absolute() and not _is_allowed_appimage_path(expanded):
+        return {"path": raw_path, "executed": False, "error": "Access denied outside allowed directories."}
 
     if dry_run:
         stem = Path(raw_path).stem
@@ -1249,25 +1340,23 @@ def _handle_install_appimage(args: Dict[str, Any], dry_run: bool) -> Dict[str, A
             "dry_run": True,
         }
 
-    try:
-        resolved = candidate.resolve(strict=True)
-    except OSError:
-        return {"path": raw_path, "executed": False, "error": f"AppImage not found: '{raw_path}'."}
+    resolved, err = _resolve_appimage_path(raw_path, custom_name=custom_name)
+    if err or resolved is None:
+        return {"path": raw_path, "executed": False, "error": err or f"AppImage not found: '{raw_path}'."}
 
-    if resolved != home and home not in resolved.parents:
-        return {"path": raw_path, "executed": False, "error": "Access denied outside home directory."}
-    if not resolved.is_file():
-        return {"path": str(resolved), "executed": False, "error": "Target is not a regular file."}
-
+    home = Path.home().resolve()
     apps_dir = home / "Applications"
     apps_dir.mkdir(parents=True, exist_ok=True)
     dest = apps_dir / resolved.name
     if resolved != dest.resolve(strict=False):
-        shutil.move(str(resolved), str(dest))
+        try:
+            shutil.move(str(resolved), str(dest))
+        except OSError:
+            shutil.copy2(str(resolved), str(dest))
     dest.chmod(0o755)
 
-    display_name = custom_name or re.sub(r"[-_]+", " ", dest.stem).strip() or dest.stem
-    slug = re.sub(r"[^a-z0-9]+", "-", dest.stem.lower()).strip("-") or "app"
+    display_name = _clean_appimage_display_name(dest, custom_name)
+    slug = re.sub(r"[^a-z0-9]+", "-", display_name.lower()).strip("-") or "app"
     icon_name = _extract_appimage_icon(dest, slug=slug)
 
     desktop_dir = home / ".local/share/applications"
@@ -1288,6 +1377,25 @@ def _handle_install_appimage(args: Dict[str, Any], dry_run: bool) -> Dict[str, A
     if shutil.which("update-desktop-database") is not None:
         _run_command(["update-desktop-database", str(desktop_dir)], dry_run=False, timeout=10)
 
+    sys_apps = Path("/Applications")
+    if sys_apps.is_dir() and os.access(sys_apps, os.W_OK | os.X_OK):
+        safe_link = re.sub(r"[/\x00]+", "-", display_name).strip() or slug
+        link_path = sys_apps / f"{safe_link}.desktop"
+        try:
+            if link_path.is_symlink():
+                link_path.unlink()
+            if not link_path.exists():
+                link_path.symlink_to(desktop_file)
+        except OSError:
+            pass
+        for sync_script in (
+            Path("/mnt/odyssey/desktop/scripts/sync-applications-folder.py"),
+            Path("/usr/share/odyssey/sync-applications-folder.py"),
+        ):
+            if sync_script.is_file():
+                _run_command(["python3", str(sync_script), str(sys_apps)], dry_run=False, timeout=10)
+                break
+
     return {
         "executed": True,
         "name": display_name,
@@ -1298,34 +1406,23 @@ def _handle_install_appimage(args: Dict[str, Any], dry_run: bool) -> Dict[str, A
 
 
 def run_appimage_once(raw_path: str, dry_run: bool = False) -> Dict[str, Any]:
-    """Validate an .AppImage inside $HOME, make it executable, and launch it detached once."""
+    """Validate an .AppImage inside allowed dirs, make it executable, and launch it detached once."""
     cleaned = (raw_path or "").strip()
     if not cleaned:
         return {"executed": False, "error": "path is required"}
     if not cleaned.lower().endswith(".appimage"):
         return {"path": cleaned, "executed": False, "error": "Target file must end with .AppImage."}
 
-    home = Path.home().resolve()
     expanded = Path(cleaned).expanduser()
-    candidate = expanded if expanded.is_absolute() else (home / expanded)
-    try:
-        resolved_prelim = candidate.resolve(strict=False)
-    except OSError:
-        resolved_prelim = candidate
-    if resolved_prelim != home and home not in resolved_prelim.parents:
-        return {"path": cleaned, "executed": False, "error": "Access denied outside home directory."}
+    if expanded.is_absolute() and not _is_allowed_appimage_path(expanded):
+        return {"path": cleaned, "executed": False, "error": "Access denied outside allowed directories."}
 
     if dry_run:
-        return {"path": cleaned, "executed": False, "dry_run": True, "command": [str(resolved_prelim)]}
+        return {"path": cleaned, "executed": False, "dry_run": True, "command": [str(expanded)]}
 
-    try:
-        resolved = candidate.resolve(strict=True)
-    except OSError:
-        return {"path": cleaned, "executed": False, "error": f"AppImage not found: '{cleaned}'."}
-    if resolved != home and home not in resolved.parents:
-        return {"path": cleaned, "executed": False, "error": "Access denied outside home directory."}
-    if not resolved.is_file():
-        return {"path": str(resolved), "executed": False, "error": "Target is not a regular file."}
+    resolved, err = _resolve_appimage_path(cleaned)
+    if err or resolved is None:
+        return {"path": cleaned, "executed": False, "error": err or f"AppImage not found: '{cleaned}'."}
 
     resolved.chmod(0o755)
     result = _launch_detached([str(resolved)], dry_run=False)
@@ -1584,7 +1681,8 @@ def build_default_registry() -> ToolRegistry:
                 name="install_appimage",
                 description=(
                     "Install an .AppImage file into ~/Applications, make it executable, and add it to the desktop "
-                    "app drawer (requires user confirmation)."
+                    "app drawer (requires user confirmation). Check /Applications, ~/Downloads, or ~/Desktop for real "
+                    ".AppImage files and never invent placeholder filenames."
                 ),
                 risk_level=RiskLevel.CONFIRM_REQUIRED,
                 parameters={
@@ -1592,7 +1690,7 @@ def build_default_registry() -> ToolRegistry:
                     "properties": {
                         "path": {
                             "type": "string",
-                            "description": "Filename (in ~/Downloads) or full path inside home directory ending in .AppImage.",
+                            "description": "Filename (in ~/Downloads or /Applications) or full path ending in .AppImage.",
                         },
                         "name": {
                             "type": "string",

@@ -223,6 +223,10 @@ sed "s|^Exec=.*|Exec=${REPO_ROOT}/ui/scripts/odyssey-appimage-launch.sh %f|" \
     "${REPO_ROOT}/desktop/applications/odyssey-appimage.desktop" > /usr/share/applications/odyssey-appimage.desktop
 chmod 0644 /usr/share/applications/odyssey-appimage.desktop
 update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+if [[ -f "${REPO_ROOT}/desktop/scripts/sync-applications-folder.py" ]]; then
+    install -d -m 0775 -g sudo /Applications || true
+    python3 "${REPO_ROOT}/desktop/scripts/sync-applications-folder.py" /Applications || true
+fi
 if command -v xdg-mime >/dev/null 2>&1; then
     xdg-mime default odyssey-appimage.desktop application/x-iso9660-appimage application/vnd.appimage >/dev/null 2>&1 || true
 fi

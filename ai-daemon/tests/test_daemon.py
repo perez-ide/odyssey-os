@@ -831,6 +831,23 @@ class TestToolsAndModelManager(unittest.TestCase):
                 self.assertIn("Name=My Note App", content)
                 self.assertIn(f'Exec="{dest}"', content)
 
+        # Verify placeholder/missing path resolves a unique .AppImage in Desktop and cleans version suffix
+        with tempfile.TemporaryDirectory() as tmpdir:
+            fake_home = Path(tmpdir)
+            desk_dir = fake_home / "Desktop"
+            desk_dir.mkdir()
+            concat_app = desk_dir / "Concat-0.2.13-aarch64.AppImage"
+            concat_app.write_text("#!/bin/sh\necho hi\n", encoding="utf-8")
+
+            with mock.patch("odyssey_daemon.tools.Path.home", return_value=fake_home), mock.patch(
+                "odyssey_daemon.tools._extract_appimage_icon", return_value="application-x-executable"
+            ):
+                res = _handle_install_appimage({"path": "applications/appname.AppImage"}, dry_run=False)
+                self.assertTrue(res["executed"])
+                self.assertEqual(res["name"], "Concat")
+                self.assertEqual(Path(res["installed_path"]), fake_home.resolve() / "Applications" / "Concat-0.2.13-aarch64.AppImage")
+                self.assertTrue(Path(res["desktop_file"]).is_file())
+
         self.assertEqual(
             summarize_tool_results(
                 [{"tool": "install_appimage", "status": "executed", "output": {"executed": True, "name": "My Note App"}}]
