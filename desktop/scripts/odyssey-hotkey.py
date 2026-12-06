@@ -2,8 +2,8 @@
 """Lightweight Linux evdev global hotkey listener for Odyssey OS (Cutefish Wayland).
 
 Listens on /dev/input/event* for:
-- Meta+Space: toggle Odyssey Summon overlay
-- Meta+Shift+R: run Odyssey clipboard text rewrite
+- Meta+Space or Alt+Space: toggle Odyssey Summon overlay
+- Meta+Shift+R or Alt+Shift+R: run Odyssey clipboard text rewrite
 """
 
 from __future__ import annotations
@@ -21,11 +21,14 @@ KEY_EVENT_STRUCT = struct.Struct("llHHi")  # struct input_event on 64-bit Linux 
 
 KEY_LEFTSHIFT = 42
 KEY_RIGHTSHIFT = 54
+KEY_LEFTALT = 56
+KEY_RIGHTALT = 100
 KEY_LEFTMETA = 125
 KEY_RIGHTMETA = 126
 KEY_SPACE = 57
 KEY_R = 19
 
+ALT_KEYS = {KEY_LEFTALT, KEY_RIGHTALT}
 META_KEYS = {KEY_LEFTMETA, KEY_RIGHTMETA}
 SHIFT_KEYS = {KEY_LEFTSHIFT, KEY_RIGHTSHIFT}
 
@@ -52,11 +55,13 @@ def _session_env(user_uid: int) -> Dict[str, str]:
         "QT_QPA_PLATFORMTHEME": "cutefish",
         "PATH": "/usr/local/bin:/usr/bin:/bin",
     }
-    # Discover active Wayland socket inside XDG_RUNTIME_DIR
-    wayland_candidates = sorted(glob.glob(f"{runtime_dir}/wayland-*"))
+    # Discover active Wayland socket inside XDG_RUNTIME_DIR (Cutefish uses cutefish-0)
+    wayland_candidates = sorted(
+        glob.glob(f"{runtime_dir}/cutefish-*") + glob.glob(f"{runtime_dir}/wayland-*")
+    )
     for cand in wayland_candidates:
         name = os.path.basename(cand)
-        if not name.endswith(".lock"):
+        if not name.endswith(".lock") and not name.endswith("-shell.control"):
             env["WAYLAND_DISPLAY"] = name
             env["QT_QPA_PLATFORM"] = "wayland"
             break
@@ -141,12 +146,13 @@ def main() -> int:
                 if value == 1:  # key press
                     pressed.add(code)
                     meta_down = bool(pressed & META_KEYS)
+                    alt_down = bool(pressed & ALT_KEYS)
                     shift_down = bool(pressed & SHIFT_KEYS)
                     now_ts = time.monotonic()
-                    if meta_down and code == KEY_SPACE and (now_ts - last_trigger) > 0.25:
+                    if (meta_down or alt_down) and code == KEY_SPACE and (now_ts - last_trigger) > 0.25:
                         last_trigger = now_ts
                         _trigger_script(summon_script, user_uid)
-                    elif meta_down and shift_down and code == KEY_R and (now_ts - last_trigger) > 0.25:
+                    elif (meta_down or alt_down) and shift_down and code == KEY_R and (now_ts - last_trigger) > 0.25:
                         last_trigger = now_ts
                         _trigger_script(rewrite_script, user_uid)
                 elif value == 0:  # key release

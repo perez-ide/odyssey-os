@@ -170,7 +170,6 @@ Exec=${REPO_ROOT}/ui/scripts/odyssey-summon.sh
 Icon=odyssey-summon
 Categories=Utility;
 StartupNotify=false
-NoDisplay=true
 EOF
 
 cat > /usr/share/applications/odyssey-chat.desktop <<EOF
