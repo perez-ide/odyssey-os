@@ -269,7 +269,7 @@ ApplicationWindow {
                     Layout.alignment: Qt.AlignHCenter
                     Layout.fillWidth: true
                     Layout.maximumWidth: 520
-                    text: "A clean Cutefish 1.0 Wayland desktop with built-in local AI, WebKit browsing, and seamless Linux, Windows, and Android app support."
+                    text: "A clean Cutefish 1.0 Wayland desktop with built-in local AI, Chromium, and seamless Linux, Windows, and Android app support."
                     color: Theme.disabledText
                     font.family: Theme.fontFamily
                     font.pixelSize: 13
@@ -637,7 +637,7 @@ ApplicationWindow {
                         model: [
                             { title: "Meta + Space · Liquid Glass Spotlight", desc: "Summon Odyssey anywhere to ask questions, open apps, or toggle settings." },
                             { title: "Screen Awareness · Ask About Anything", desc: "Toggle 'Screen' in Summon or Assistant so Odyssey sees your active desktop." },
-                            { title: "Software Center · Linux, Windows & Android", desc: "Browse curated APT/Flathub apps, Wine/Bottles, WebKit Browser, and Waydroid." }
+                            { title: "Software Center · Linux, Windows & Android", desc: "Browse curated APT/Flathub apps, Chromium/Firefox, Wine/Bottles, and Waydroid." }
                         ]
                         delegate: Rectangle {
                             Layout.fillWidth: true

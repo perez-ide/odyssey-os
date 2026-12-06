@@ -77,7 +77,7 @@ apt-get install -y --no-install-recommends \
     plymouth \
     plymouth-themes \
     tesseract-ocr \
-    epiphany-browser
+    chromium
 
 # Install grim if available for clean Wayland desktop verification screenshots
 apt-get install -y --no-install-recommends grim >/dev/null 2>&1 || true
@@ -223,7 +223,7 @@ EOF
 
     cat > "${DEV_HOME}/.config/cutefish/shell.conf" <<'EOF'
 [Dock]
-Pinned=odyssey-summon, odyssey-chat, odyssey-store, cutefish-filemanager, cutefish-terminal, org.gnome.Epiphany, cutefish-settings
+Pinned=odyssey-summon, odyssey-chat, odyssey-store, cutefish-filemanager, cutefish-terminal, chromium, cutefish-settings
 EOF
 
     cat > /etc/odyssey/dev-vm.env <<EOF

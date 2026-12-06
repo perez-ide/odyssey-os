@@ -6,7 +6,7 @@
 
 **Odyssey OS** is a user-friendly, local-AI-first Linux desktop operating system built on **Debian 13 (`trixie`)** and the official **Cutefish 1.0** Wayland desktop (`C++20 / Skia / Wayland`), paired with a zero-dependency local AI daemon powered by `llama.cpp` (`llama-server --jinja`) and native Qt 6 QML surfaces.
 
-Odyssey is designed to make Linux immediately approachable—combining Cutefish's clean macOS-inspired Light & Dark desktop aesthetics, a **Liquid Glass Spotlight** command capsule, optional **100% local Screen Vision / OCR**, a **curated Software Center** with one-click APT/Flathub installs, a lightweight WebKit browser (**GNOME Web / Epiphany**), **Wine/Bottles** (`.exe` / `.msi`), **Waydroid** (Android apps), and even a double-clickable **native macOS `.app` VM runner** for Apple Silicon.
+Odyssey is designed to make Linux immediately approachable—combining Cutefish's clean macOS-inspired Light & Dark desktop aesthetics, a **Liquid Glass Spotlight** command capsule, optional **100% local Screen Vision / OCR**, a **curated Software Center** with one-click APT/Flathub installs, **Chromium**, **Wine/Bottles** (`.exe` / `.msi`), **Waydroid** (Android apps), and even a double-clickable **native macOS `.app` VM runner** for Apple Silicon.
 
 ---
 
@@ -37,7 +37,7 @@ Odyssey is designed to make Linux immediately approachable—combining Cutefish'
   - Categories: **Discover**, **Productivity**, **Creative**, **Media**, **Developer**, **Windows Apps**, and **Android**.
   - Filter by **All | APT | Flatpak**, check live **Installed** status (`GET /packages/installed`), **Open** installed apps immediately (`POST /apps/open`), or queue **Install** directly through `PermissionGate` (`POST /packages/install` → Approve/Deny banner) without waking the LLM.
   - **Ask AI** button for natural-language app recommendations.
-- **Lightweight Browser (`epiphany-browser`):** Ships WebKitGTK-powered GNOME Web out of the box—fast, Wayland-native, minimal RAM footprint, Safari-like simplicity (with Firefox/Chromium one click away in the Software Center).
+- **Default Browser (`chromium`):** Ships Chromium out of the box for full modern web compatibility and extensions, with Firefox also one click away in the Software Center.
 - **Windows Apps (x86-64 ISOs):** Pre-wires **Wine** + **Winetricks** + **Bottles** and `.exe`/`.msi` MIME launch handling ([`odyssey-wine-launch.sh`](desktop/scripts/odyssey-wine-launch.sh)).
 - **Android Apps (`Waydroid`):** Integrated launcher ([`odyssey-waydroid-setup.sh`](desktop/scripts/odyssey-waydroid-setup.sh)) and Software Center entry for running Android apps natively on Cutefish Wayland.
 

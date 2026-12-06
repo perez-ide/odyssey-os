@@ -50,7 +50,7 @@ Optional overrides (if launching from Terminal):
 - "Screen" button    Attach live desktop screenshot (Vision or OCR)
 - Meta + Shift + R   Rewrite copied text
 - Software Center    Browse curated Linux (APT/Flatpak) & Android (Waydroid) apps
-- Browser            GNOME Web (epiphany-browser) is pinned to the dock
+- Browser            Chromium is pinned to the dock
 - Cmd + Q / Close    Cleanly shuts down the VM and bundled llama-server
 
 

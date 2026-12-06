@@ -23,7 +23,7 @@ depends:
   - plymouth
   - plymouth-themes
   - tesseract-ocr
-  - epiphany-browser
+  - chromium
 contents:
   - src: ./desktop/scripts/first-boot-detect.sh
     dst: /usr/libexec/odyssey/first-boot-detect.sh

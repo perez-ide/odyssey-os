@@ -86,7 +86,7 @@ fonts-inter
 fonts-noto-core
 fonts-noto-mono
 fonts-noto-color-emoji
-epiphany-browser
+chromium
 
 # Windows app compatibility (x86_64/x86 builds)
 #if ARCHITECTURES amd64

@@ -60,9 +60,9 @@ _APP_ALIASES: Dict[str, List[str]] = {
     "softwarecenter": ["odyssey-store.desktop"],
     "software": ["odyssey-store.desktop"],
     "odysseystore": ["odyssey-store.desktop"],
-    "browser": ["org.gnome.Epiphany.desktop", "epiphany.desktop", "epiphany", "chromium.desktop", "firefox.desktop", "firefox_firefox.desktop", "google-chrome.desktop", "org.kde.falkon.desktop"],
-    "web": ["org.gnome.Epiphany.desktop", "epiphany.desktop", "epiphany", "chromium.desktop", "firefox.desktop", "firefox_firefox.desktop", "google-chrome.desktop", "org.kde.falkon.desktop"],
-    "webbrowser": ["org.gnome.Epiphany.desktop", "epiphany.desktop", "epiphany", "chromium.desktop", "firefox.desktop", "firefox_firefox.desktop", "google-chrome.desktop", "org.kde.falkon.desktop"],
+    "browser": ["chromium.desktop", "chromium", "firefox.desktop", "firefox_firefox.desktop", "google-chrome.desktop", "org.gnome.Epiphany.desktop", "org.kde.falkon.desktop"],
+    "web": ["chromium.desktop", "chromium", "firefox.desktop", "firefox_firefox.desktop", "google-chrome.desktop", "org.gnome.Epiphany.desktop", "org.kde.falkon.desktop"],
+    "webbrowser": ["chromium.desktop", "chromium", "firefox.desktop", "firefox_firefox.desktop", "google-chrome.desktop", "org.gnome.Epiphany.desktop", "org.kde.falkon.desktop"],
     "android": ["odyssey-android.desktop", "Waydroid.desktop", "waydroid.desktop"],
     "waydroid": ["odyssey-android.desktop", "Waydroid.desktop", "waydroid.desktop"],
 }
