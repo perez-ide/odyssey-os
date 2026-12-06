@@ -9,9 +9,9 @@ from pathlib import Path
 
 from odyssey_daemon.config import HardwareTier, build_models_for_tier, detect_tier, load_config
 from odyssey_daemon.history import HistoryStore
-from odyssey_daemon.model_manager import ModelManager, ModelState
+from odyssey_daemon.model_manager import ModelManager, ModelState, strip_think_tags
 from odyssey_daemon.permissions import PermissionGate, RiskLevel, wrap_untrusted_text
-from odyssey_daemon.server import OdysseyAgentService, _resolve_theme_tool_fallback, make_handler
+from odyssey_daemon.server import OdysseyAgentService, _resolve_theme_tool_fallback, _resolve_url_tool_fallback, make_handler
 from odyssey_daemon.setup_manager import SetupManager
 from odyssey_daemon.tools import (
     DesktopApp,
@@ -19,12 +19,15 @@ from odyssey_daemon.tools import (
     _handle_close_app,
     _handle_install_package,
     _handle_open_app,
+    _handle_open_url,
+    _handle_read_file_preview,
     _handle_set_dark_mode,
     _parse_desktop_file,
     _resolve_app,
     build_default_registry,
     capture_screen,
     list_installed_packages,
+    normalize_target_url,
     search_packages,
     summarize_tool_results,
 )
@@ -128,7 +131,7 @@ class TestToolsAndModelManager(unittest.TestCase):
             cfg.audit_log_path = Path(tmpdir) / "audit.jsonl"
             service = OdysseyAgentService(cfg)
             chat_res = service.handle_chat({"prompt": "Hello Odyssey", "session_id": "s1"})
-            self.assertIn("Qwen3-1.7B", chat_res["reply"])
+            self.assertIn("Qwen3-", chat_res["reply"])
             entries = service.history.get_session("s1")
             self.assertEqual(len(entries), 2)
             rewrite_res = service.models.rewrite_text("make this short", style="concise")
@@ -338,8 +341,8 @@ class TestToolsAndModelManager(unittest.TestCase):
             self.assertNotIn("You only control the system", system_msg["content"])
             self.assertIn("Current local date and time:", system_msg["content"])
             self.assertIn("Current desktop theme:", system_msg["content"])
-            self.assertEqual(payload["temperature"], 0.4)
-            self.assertEqual(payload["max_tokens"], 768)
+            self.assertEqual(payload["temperature"], 0.55)
+            self.assertEqual(payload["max_tokens"], 2048)
             self.assertEqual(payload["messages"][1:], history)
 
     def test_detect_current_theme_from_cutefish_config(self) -> None:
@@ -724,6 +727,72 @@ class TestToolsAndModelManager(unittest.TestCase):
         # Verify helper signatures & dry-run capture
         self.assertTrue(capture_screen(dry_run=True)["ok"])
         self.assertTrue(list_installed_packages(dry_run=True)["dry_run"])
+
+    def test_open_url_read_file_think_strip_and_install_status(self) -> None:
+        import threading
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+        from unittest import mock
+
+        self.assertEqual(normalize_target_url("youtube"), "https://www.youtube.com")
+        self.assertEqual(normalize_target_url("github.com"), "https://github.com")
+        self.assertIsNone(normalize_target_url("javascript:alert(1)"))
+
+        dry_url = _handle_open_url({"url": "youtube"}, dry_run=True)
+        self.assertTrue(dry_url["dry_run"])
+        self.assertEqual(dry_url["url"], "https://www.youtube.com")
+
+        bad_url = _handle_open_url({"url": "javascript:alert(1)"}, dry_run=False)
+        self.assertFalse(bad_url["executed"])
+
+        # Fallback routing converts open_app("youtube") or "open youtube on browser" -> open_url
+        converted = _resolve_url_tool_fallback(
+            "open youtube on browser",
+            [{"function": {"name": "open_app", "arguments": '{"app_name": "youtube"}'}}],
+        )
+        self.assertEqual(converted[0]["function"]["name"], "open_url")
+        self.assertEqual(json.loads(converted[0]["function"]["arguments"])["url"], "https://www.youtube.com")
+
+        direct = _resolve_url_tool_fallback("open youtube on browser", [])
+        self.assertEqual(direct[0]["function"]["name"], "open_url")
+        self.assertEqual(json.loads(direct[0]["function"]["arguments"])["url"], "https://www.youtube.com")
+
+        # strip_think_tags separates internal chain-of-thought cleanly
+        cleaned, think = strip_think_tags("<think>step 1\nstep 2</think>\nFinal answer.")
+        self.assertEqual(cleaned, "Final answer.")
+        self.assertEqual(think, "step 1\nstep 2")
+
+        # read_file_preview rejects outside home and reads inside home
+        with tempfile.TemporaryDirectory() as tmpdir:
+            fake_home = Path(tmpdir)
+            sample = fake_home / "note.txt"
+            sample.write_text("hello odyssey", encoding="utf-8")
+            with mock.patch("odyssey_daemon.tools.Path.home", return_value=fake_home):
+                ok = _handle_read_file_preview({"path": "note.txt"}, dry_run=False)
+                self.assertTrue(ok["executed"])
+                self.assertEqual(ok["content"], "hello odyssey")
+                denied = _handle_read_file_preview({"path": "/etc/passwd"}, dry_run=False)
+                self.assertFalse(denied["executed"])
+                self.assertIn("Access denied", denied["error"])
+
+        # GET /packages/install-status endpoint check
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cfg = load_config(hardware_path=Path("/nonexistent/hardware.json"), dry_run=True)
+            cfg.history_path = Path(tmpdir) / "history.jsonl"
+            cfg.audit_log_path = Path(tmpdir) / "audit.jsonl"
+            service = OdysseyAgentService(cfg)
+            server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(service))
+            port = server.server_address[1]
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/packages/install-status", timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    st = json.loads(resp.read().decode("utf-8"))
+                    self.assertEqual(st["status"], "idle")
+            finally:
+                server.shutdown()
+                server.server_close()
 
 
 if __name__ == "__main__":

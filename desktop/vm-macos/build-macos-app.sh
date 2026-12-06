@@ -180,10 +180,13 @@ cd "\${ODYSSEY_ROOT}"
 # Start local llama-server automatically if not already listening on 8080
 if ! curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1; then
     if command -v llama-server >/dev/null 2>&1 && [[ -d "\${ODYSSEY_ROOT}/models" ]]; then
-        MODEL_FILE="\$(find "\${ODYSSEY_ROOT}/models" -maxdepth 1 -name '*.gguf' ! -name 'mmproj*' | sort | head -n 1 || true)"
+        MODEL_FILE="\$(find "\${ODYSSEY_ROOT}/models" -maxdepth 1 -name '*4B*.gguf' ! -name 'mmproj*' | sort | head -n 1 || true)"
+        if [[ -z "\${MODEL_FILE}" ]]; then
+            MODEL_FILE="\$(find "\${ODYSSEY_ROOT}/models" -maxdepth 1 -name '*.gguf' ! -name 'mmproj*' | sort | head -n 1 || true)"
+        fi
         MMPROJ_FILE="\$(find "\${ODYSSEY_ROOT}/models" -maxdepth 1 -name 'mmproj*.gguf' | sort | head -n 1 || true)"
         if [[ -n "\${MODEL_FILE}" ]]; then
-            LLAMA_ARGS=(--model "\${MODEL_FILE}" --host 0.0.0.0 --port 8080 --ctx-size 4096 --jinja)
+            LLAMA_ARGS=(--model "\${MODEL_FILE}" --host 0.0.0.0 --port 8080 --ctx-size 8192 --jinja)
             if [[ -n "\${MMPROJ_FILE}" ]]; then
                 LLAMA_ARGS+=(--mmproj "\${MMPROJ_FILE}")
             fi
@@ -404,14 +407,14 @@ if ! curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1 && [[ -n "${LLAMA_BI
             if curl -fL -C - --retry 2 -o "${TARGET_MODEL}.part" \
                 "https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf"; then
                 mv "${TARGET_MODEL}.part" "${TARGET_MODEL}"
-                "${LLAMA_BIN}" --model "${TARGET_MODEL}" --host 0.0.0.0 --port 8080 --ctx-size 4096 --jinja \
+                "${LLAMA_BIN}" --model "${TARGET_MODEL}" --host 0.0.0.0 --port 8080 --ctx-size 8192 --jinja \
                     > "${USER_DATA}/build/llama-server.log" 2>&1
             fi
         ) >/dev/null 2>&1 &
         LLAMA_PID=$!
     else
         MMPROJ_FILE="$(find "${USER_DATA}/models" -maxdepth 1 -name 'mmproj*.gguf' | sort | head -n 1 || true)"
-        LLAMA_ARGS=(--model "${MODEL_FILE}" --host 0.0.0.0 --port 8080 --ctx-size 4096 --jinja)
+        LLAMA_ARGS=(--model "${MODEL_FILE}" --host 0.0.0.0 --port 8080 --ctx-size 8192 --jinja)
         if [[ -n "${MMPROJ_FILE}" ]]; then
             LLAMA_ARGS+=(--mmproj "${MMPROJ_FILE}")
         fi

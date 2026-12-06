@@ -5,56 +5,110 @@ import theme
 
 ApplicationWindow {
     id: storeWindow
-    width: 920
-    height: 640
-    minimumWidth: 660
-    minimumHeight: 480
+    width: 980
+    height: 680
+    minimumWidth: 740
+    minimumHeight: 520
     visible: true
-    title: "Odyssey Software Center"
+    title: "App Store"
     color: Theme.background
     font.family: Theme.fontFamily
 
     property string daemonUrl: "http://127.0.0.1:11435"
-    property string activeSource: "all"       // all | apt | flatpak
-    property string activeCategory: "discover" // discover | productivity | creative | media | developer | windows | android
+    property string activeSource: "all"        // all | apt | flatpak
+    property string activeCategory: "discover" // discover | productivity | creative | media | developer | compatibility | installed
     property var installedMap: ({})
     property bool isSearching: false
     property bool isAskingAi: false
-    property bool isInstalling: false
+    property string installingPkg: ""
+    property string installStatusText: ""
+    property bool installStatusIsError: false
     property string aiRecommendation: ""
+
     property string pendingConfirmationId: ""
+    property string pendingAppName: ""
+    property string pendingPackageName: ""
+    property string pendingSource: ""
+    property string pendingIconKey: ""
     property string pendingReason: ""
-    property string statusMessage: ""
-    property bool statusIsError: false
 
     ListModel { id: appsModel }
 
-    readonly property var curatedCatalog: [
-        { name: "Firefox", packageName: "org.mozilla.firefox", appQuery: "firefox", source: "flatpak", category: "productivity", badge: "FF", badgeColor: "#FF7139", iconPath: "", summary: "Fast, private web browser by Mozilla (Flathub)" },
-        { name: "LibreOffice", packageName: "org.libreoffice.LibreOffice", appQuery: "libreoffice", source: "flatpak", category: "productivity", badge: "LO", badgeColor: "#18A303", iconPath: "", summary: "Full office suite for documents, spreadsheets, and slides (Flathub)" },
-        { name: "Obsidian", packageName: "md.obsidian.Obsidian", appQuery: "obsidian", source: "flatpak", category: "productivity", badge: "OB", badgeColor: "#7C3AED", iconPath: "", summary: "Connected markdown notes and personal knowledge base (Flathub)" },
-        { name: "Thunderbird", packageName: "org.mozilla.Thunderbird", appQuery: "thunderbird", source: "flatpak", category: "productivity", badge: "TB", badgeColor: "#0A84FF", iconPath: "", summary: "Email, calendar, and contacts client (Flathub)" },
-        { name: "Bitwarden", packageName: "com.bitwarden.desktop", appQuery: "bitwarden", source: "flatpak", category: "productivity", badge: "BW", badgeColor: "#175DDC", iconPath: "", summary: "Open-source password manager and vault (Flathub)" },
-
-        { name: "GIMP", packageName: "org.gimp.GIMP", appQuery: "gimp", source: "flatpak", category: "creative", badge: "GP", badgeColor: "#6B5B45", iconPath: "", summary: "Photo retouching and image editing studio (Flathub)" },
-        { name: "Kdenlive", packageName: "org.kde.kdenlive", appQuery: "kdenlive", source: "flatpak", category: "creative", badge: "KD", badgeColor: "#527EB2", iconPath: "", summary: "Multi-track timeline video editor (Flathub)" },
-        { name: "Inkscape", packageName: "org.inkscape.Inkscape", appQuery: "inkscape", source: "flatpak", category: "creative", badge: "IK", badgeColor: "#323238", iconPath: "", summary: "Vector graphics and illustration editor (Flathub)" },
-        { name: "Blender", packageName: "org.blender.Blender", appQuery: "blender", source: "flatpak", category: "creative", badge: "BL", badgeColor: "#EA7600", iconPath: "", summary: "3D modeling, animation, rendering, and VFX suite (Flathub)" },
-        { name: "Audacity", packageName: "org.audacityteam.Audacity", appQuery: "audacity", source: "flatpak", category: "creative", badge: "AU", badgeColor: "#0000CC", iconPath: "", summary: "Multi-track audio recorder and editor (Flathub)" },
-
-        { name: "VLC", packageName: "vlc", appQuery: "vlc", source: "apt", category: "media", badge: "VL", badgeColor: "#FF8800", iconPath: "", summary: "Plays virtually any video, audio file, or stream (Debian APT)" },
-        { name: "OBS Studio", packageName: "com.obsproject.Studio", appQuery: "obs", source: "flatpak", category: "media", badge: "OB", badgeColor: "#302E31", iconPath: "", summary: "Screen recording and live streaming studio (Flathub)" },
-        { name: "Spotify", packageName: "com.spotify.Client", appQuery: "spotify", source: "flatpak", category: "media", badge: "SP", badgeColor: "#1DB954", iconPath: "", summary: "Music and podcast streaming player (Flathub)" },
-
-        { name: "Visual Studio Code", packageName: "com.visualstudio.code", appQuery: "code", source: "flatpak", category: "developer", badge: "VS", badgeColor: "#007ACC", iconPath: "", summary: "Code editor with debugging and extensions (Flathub)" },
-        { name: "Git", packageName: "git", appQuery: "git", source: "apt", category: "developer", badge: "GT", badgeColor: "#F05032", iconPath: "", summary: "Fast distributed version control CLI (Debian APT)" },
-        { name: "FileZilla", packageName: "org.filezillaproject.Filezilla", appQuery: "filezilla", source: "flatpak", category: "developer", badge: "FZ", badgeColor: "#BF0000", iconPath: "", summary: "FTP, FTPS, and SFTP file transfer client (Flathub)" },
-
-        { name: "Bottles", packageName: "com.usebottles.bottles", appQuery: "bottles", source: "flatpak", category: "windows", badge: "BT", badgeColor: "#8266FF", iconPath: "", summary: "Run Windows software easily in isolated Wine environments (Flathub)" },
-        { name: "Wine", packageName: "wine", appQuery: "wine", source: "apt", category: "windows", badge: "WN", badgeColor: "#722F37", iconPath: "", summary: "Compatibility layer to launch Windows .exe and .msi installers (Debian APT)" },
-
-        { name: "Waydroid (Android)", packageName: "waydroid", appQuery: "waydroid", source: "apt", category: "android", badge: "AN", badgeColor: "#3DDC84", iconPath: "", summary: "Run Android apps seamlessly inside Cutefish Wayland" }
+    readonly property var sidebarItems: [
+        { label: "Discover",          value: "discover",      glyph: "★", color: "#3385FF" },
+        { label: "Work",              value: "productivity",  glyph: "◫", color: "#0A84FF" },
+        { label: "Create",            value: "creative",      glyph: "✦", color: "#FF6B2C" },
+        { label: "Play & Media",      value: "media",         glyph: "▶", color: "#E11D48" },
+        { label: "Develop",           value: "developer",     glyph: "</>", color: "#6366F1" },
+        { label: "Windows & Android", value: "compatibility", glyph: "⊞", color: "#10B981" },
+        { label: "Installed",         value: "installed",     glyph: "✓", color: "#35BF56" }
     ]
+
+    readonly property var curatedCatalog: [
+        { name: "Firefox", packageName: "firefox-esr", appQuery: "firefox", source: "apt", category: "productivity", iconKey: "firefox", badge: "FF", badgeColor: "#FF7139", iconPath: "", summary: "Fast, private web browser by Mozilla" },
+        { name: "Chromium", packageName: "chromium", appQuery: "chromium", source: "apt", category: "productivity", iconKey: "chromium", badge: "CR", badgeColor: "#4285F4", iconPath: "", summary: "Open-source browser with full Chrome extension support" },
+        { name: "LibreOffice", packageName: "libreoffice", appQuery: "libreoffice", source: "apt", category: "productivity", iconKey: "libreoffice", badge: "LO", badgeColor: "#18A303", iconPath: "", summary: "Documents, spreadsheets, and presentations suite" },
+        { name: "Obsidian", packageName: "md.obsidian.Obsidian", appQuery: "obsidian", source: "flatpak", iconKey: "obsidian", category: "productivity", badge: "OB", badgeColor: "#7C3AED", iconPath: "", summary: "Connected markdown notes and knowledge vault" },
+        { name: "Thunderbird", packageName: "thunderbird", appQuery: "thunderbird", source: "apt", category: "productivity", iconKey: "thunderbird", badge: "TB", badgeColor: "#0A84FF", iconPath: "", summary: "Email, calendar, and contacts client" },
+        { name: "Bitwarden", packageName: "com.bitwarden.desktop", appQuery: "bitwarden", source: "flatpak", iconKey: "bitwarden", category: "productivity", badge: "BW", badgeColor: "#175DDC", iconPath: "", summary: "Encrypted open-source password vault" },
+
+        { name: "GIMP", packageName: "gimp", appQuery: "gimp", source: "apt", category: "creative", iconKey: "gimp", badge: "GP", badgeColor: "#6B5B45", iconPath: "", summary: "Photo retouching and raster image studio" },
+        { name: "Kdenlive", packageName: "kdenlive", appQuery: "kdenlive", source: "apt", category: "creative", iconKey: "kdenlive", badge: "KD", badgeColor: "#527EB2", iconPath: "", summary: "Multi-track timeline video editor" },
+        { name: "Inkscape", packageName: "inkscape", appQuery: "inkscape", source: "apt", category: "creative", iconKey: "inkscape", badge: "IK", badgeColor: "#323238", iconPath: "", summary: "Vector graphics and SVG illustration editor" },
+        { name: "Blender", packageName: "blender", appQuery: "blender", source: "apt", category: "creative", iconKey: "blender", badge: "BL", badgeColor: "#EA7600", iconPath: "", summary: "3D modeling, animation, and rendering suite" },
+        { name: "Audacity", packageName: "audacity", appQuery: "audacity", source: "apt", category: "creative", iconKey: "audacity", badge: "AU", badgeColor: "#1D4ED8", iconPath: "", summary: "Multi-track audio recorder and editor" },
+
+        { name: "VLC", packageName: "vlc", appQuery: "vlc", source: "apt", category: "media", iconKey: "vlc", badge: "VL", badgeColor: "#FF8800", iconPath: "", summary: "Universal video, audio, and stream player" },
+        { name: "OBS Studio", packageName: "obs-studio", appQuery: "obs", source: "apt", category: "media", iconKey: "obs", badge: "OB", badgeColor: "#302E31", iconPath: "", summary: "Screen recording and live streaming studio" },
+        { name: "Spotify", packageName: "com.spotify.Client", appQuery: "spotify", source: "flatpak", category: "media", iconKey: "spotify", badge: "SP", badgeColor: "#1DB954", iconPath: "", summary: "Music and podcast streaming player" },
+
+        { name: "Visual Studio Code", packageName: "com.visualstudio.code", appQuery: "code", source: "flatpak", category: "developer", iconKey: "vscode", badge: "VS", badgeColor: "#007ACC", iconPath: "", summary: "Code editor with IntelliSense and debugging" },
+        { name: "Git", packageName: "git", appQuery: "git", source: "apt", category: "developer", iconKey: "git", badge: "GT", badgeColor: "#F05032", iconPath: "", summary: "Distributed version control CLI" },
+        { name: "FileZilla", packageName: "filezilla", appQuery: "filezilla", source: "apt", category: "developer", iconKey: "filezilla", badge: "FZ", badgeColor: "#BF0000", iconPath: "", summary: "Fast FTP, FTPS, and SFTP file transfer" },
+
+        { name: "Waydroid (Android)", packageName: "waydroid", appQuery: "waydroid", source: "apt", category: "compatibility", iconKey: "waydroid", badge: "AN", badgeColor: "#3DDC84", iconPath: "", summary: "Run Android apps seamlessly inside Cutefish Wayland" },
+        { name: "Bottles", packageName: "com.usebottles.bottles", appQuery: "bottles", source: "flatpak", category: "compatibility", iconKey: "bottles", badge: "BT", badgeColor: "#8266FF", iconPath: "", summary: "Run Windows software in isolated Wine prefixes" },
+        { name: "Wine", packageName: "wine", appQuery: "wine", source: "apt", category: "compatibility", iconKey: "wine", badge: "WN", badgeColor: "#722F37", iconPath: "", summary: "Compatibility layer for Windows .exe & .msi apps" }
+    ]
+
+    function sectionTitle() {
+        if (searchBox.text.trim().length > 0) {
+            return "Results for \"" + searchBox.text.trim() + "\"";
+        }
+        for (var i = 0; i < sidebarItems.length; i++) {
+            if (sidebarItems[i].value === activeCategory) {
+                return sidebarItems[i].label;
+            }
+        }
+        return "Discover";
+    }
+
+    function iconUrlFor(iconKey, iconPath) {
+        if (iconKey && iconKey.length > 0) {
+            return Qt.resolvedUrl("icons/" + iconKey + ".svg");
+        }
+        return iconPath || "";
+    }
+
+    function populateCatalog() {
+        appsModel.clear();
+        for (var i = 0; i < curatedCatalog.length; i++) {
+            var item = curatedCatalog[i];
+            var isInstalled = !!storeWindow.installedMap[item.packageName];
+            var catOk = false;
+            if (storeWindow.activeCategory === "discover") {
+                catOk = true;
+            } else if (storeWindow.activeCategory === "installed") {
+                catOk = isInstalled;
+            } else {
+                catOk = item.category === storeWindow.activeCategory;
+            }
+            var srcOk = storeWindow.activeSource === "all" || item.source === storeWindow.activeSource;
+            if (catOk && srcOk) {
+                appsModel.append(item);
+            }
+        }
+    }
 
     function fetchInstalled() {
         var xhr = new XMLHttpRequest();
@@ -73,60 +127,19 @@ ApplicationWindow {
                         nextMap[fpList[j]] = true;
                     }
                     storeWindow.installedMap = nextMap;
+                    if (storeWindow.activeCategory === "installed" && searchBox.text.trim().length === 0) {
+                        storeWindow.populateCatalog();
+                    }
                 } catch (e) {}
             }
         };
         xhr.send();
     }
 
-    function openApp(appName) {
-        storeWindow.statusIsError = false;
-        storeWindow.statusMessage = "Launching " + appName + "...";
-        var xhr = new XMLHttpRequest();
-        xhr.open("POST", storeWindow.daemonUrl + "/apps/open");
-        xhr.setRequestHeader("Content-Type", "application/json");
-        xhr.onreadystatechange = function() {
-            if (xhr.readyState !== XMLHttpRequest.DONE) {
-                return;
-            }
-            if (xhr.status === 200) {
-                try {
-                    var data = JSON.parse(xhr.responseText);
-                    if (data.executed) {
-                        storeWindow.statusIsError = false;
-                        storeWindow.statusMessage = "Opened " + (data.resolved_name || appName) + ".";
-                    } else {
-                        storeWindow.statusIsError = true;
-                        storeWindow.statusMessage = data.error || ("Could not launch " + appName + ".");
-                    }
-                } catch (e) {
-                    storeWindow.statusIsError = true;
-                    storeWindow.statusMessage = "Invalid response launching app.";
-                }
-            } else {
-                storeWindow.statusIsError = true;
-                storeWindow.statusMessage = "Could not launch app (HTTP " + xhr.status + ").";
-            }
-        };
-        xhr.send(JSON.stringify({ app_name: appName }));
-    }
-
-    function populateCatalog() {
-        appsModel.clear();
-        for (var i = 0; i < curatedCatalog.length; i++) {
-            var item = curatedCatalog[i];
-            var catOk = storeWindow.activeCategory === "discover" || item.category === storeWindow.activeCategory;
-            var srcOk = storeWindow.activeSource === "all" || item.source === storeWindow.activeSource;
-            if (catOk && srcOk) {
-                appsModel.append(item);
-            }
-        }
-    }
-
     function searchPackages(queryText) {
         var trimmed = (queryText || "").trim();
         if (trimmed.length === 0) {
-            storeWindow.statusMessage = "";
+            storeWindow.installStatusText = "";
             storeWindow.populateCatalog();
             return;
         }
@@ -134,7 +147,7 @@ ApplicationWindow {
             return;
         }
         storeWindow.isSearching = true;
-        storeWindow.statusMessage = "";
+        storeWindow.installStatusText = "";
         var url = storeWindow.daemonUrl + "/packages/search?q="
             + encodeURIComponent(trimmed)
             + "&source=" + encodeURIComponent(storeWindow.activeSource);
@@ -159,6 +172,7 @@ ApplicationWindow {
                             appQuery: rawName,
                             source: src,
                             category: "",
+                            iconKey: "",
                             badge: rawName.slice(0, 2).toUpperCase(),
                             badgeColor: src === "flatpak" ? "#3385FF" : "#4F596B",
                             iconPath: pkgs[i].icon || "",
@@ -166,16 +180,16 @@ ApplicationWindow {
                         });
                     }
                     if (pkgs.length === 0) {
-                        storeWindow.statusIsError = false;
-                        storeWindow.statusMessage = "No matching APT or Flatpak packages found for '" + trimmed + "'.";
+                        storeWindow.installStatusIsError = false;
+                        storeWindow.installStatusText = "No matching apps found for '" + trimmed + "'.";
                     }
                 } catch (e) {
-                    storeWindow.statusIsError = true;
-                    storeWindow.statusMessage = "Failed to parse package search response.";
+                    storeWindow.installStatusIsError = true;
+                    storeWindow.installStatusText = "Failed to parse package search response.";
                 }
             } else {
-                storeWindow.statusIsError = true;
-                storeWindow.statusMessage = "Package search failed (HTTP " + xhr.status + ").";
+                storeWindow.installStatusIsError = true;
+                storeWindow.installStatusText = "Package search failed (HTTP " + xhr.status + ").";
             }
         };
         xhr.send();
@@ -211,18 +225,50 @@ ApplicationWindow {
             }
         };
         xhr.send(JSON.stringify({
-            prompt: "Recommend 2-3 good Debian/Linux (APT or Flatpak) apps for: " + trimmed + ". Keep it brief with package names.",
+            prompt: "Recommend 2-3 good Debian/Linux (APT or Flatpak) apps for: " + trimmed + ". Keep it concise with package names.",
             model_tier: "fast",
             session_id: "store"
         }));
     }
 
-    function requestInstall(pkg, source) {
-        if (storeWindow.isInstalling) {
+    function openApp(appName) {
+        storeWindow.installStatusIsError = false;
+        storeWindow.installStatusText = "Opening " + appName + "...";
+        var xhr = new XMLHttpRequest();
+        xhr.open("POST", storeWindow.daemonUrl + "/apps/open");
+        xhr.setRequestHeader("Content-Type", "application/json");
+        xhr.onreadystatechange = function() {
+            if (xhr.readyState !== XMLHttpRequest.DONE) {
+                return;
+            }
+            if (xhr.status === 200) {
+                try {
+                    var data = JSON.parse(xhr.responseText);
+                    if (data.executed) {
+                        storeWindow.installStatusIsError = false;
+                        storeWindow.installStatusText = "Opened " + (data.resolved_name || appName) + ".";
+                    } else {
+                        storeWindow.installStatusIsError = true;
+                        storeWindow.installStatusText = data.error || ("Could not launch " + appName + ".");
+                    }
+                } catch (e) {
+                    storeWindow.installStatusIsError = true;
+                    storeWindow.installStatusText = "Invalid response launching app.";
+                }
+            } else {
+                storeWindow.installStatusIsError = true;
+                storeWindow.installStatusText = "Could not launch app (HTTP " + xhr.status + ").";
+            }
+        };
+        xhr.send(JSON.stringify({ app_name: appName }));
+    }
+
+    function requestInstall(appName, pkg, source, iconKey) {
+        if (storeWindow.installingPkg.length > 0) {
             return;
         }
-        storeWindow.statusIsError = false;
-        storeWindow.statusMessage = "";
+        storeWindow.installStatusIsError = false;
+        storeWindow.installStatusText = "";
         var xhr = new XMLHttpRequest();
         xhr.open("POST", storeWindow.daemonUrl + "/packages/install");
         xhr.setRequestHeader("Content-Type", "application/json");
@@ -235,21 +281,27 @@ ApplicationWindow {
                     var data = JSON.parse(xhr.responseText);
                     if (data.status === "confirmation_required") {
                         storeWindow.pendingConfirmationId = data.confirmation_id || "";
-                        storeWindow.pendingReason = data.reason || ("Confirm installing " + pkg + " from " + source + ".");
+                        storeWindow.pendingAppName = appName || pkg;
+                        storeWindow.pendingPackageName = pkg;
+                        storeWindow.pendingSource = source;
+                        storeWindow.pendingIconKey = iconKey || "";
+                        storeWindow.pendingReason = data.reason || ("Install " + (appName || pkg) + " via " + source.toUpperCase() + "?");
+                        confirmSheet.open();
                     } else if (data.status === "executed") {
-                        storeWindow.statusIsError = false;
-                        storeWindow.statusMessage = "Installed " + pkg + " (" + source + ").";
+                        storeWindow.installStatusIsError = false;
+                        storeWindow.installStatusText = "Installed " + (appName || pkg) + ".";
+                        storeWindow.fetchInstalled();
                     } else {
-                        storeWindow.statusIsError = true;
-                        storeWindow.statusMessage = data.reason || "Install request was blocked.";
+                        storeWindow.installStatusIsError = true;
+                        storeWindow.installStatusText = data.reason || "Install request was blocked.";
                     }
                 } catch (e) {
-                    storeWindow.statusIsError = true;
-                    storeWindow.statusMessage = "Invalid daemon response for install request.";
+                    storeWindow.installStatusIsError = true;
+                    storeWindow.installStatusText = "Invalid daemon response.";
                 }
             } else {
-                storeWindow.statusIsError = true;
-                storeWindow.statusMessage = "Could not queue install (HTTP " + xhr.status + ").";
+                storeWindow.installStatusIsError = true;
+                storeWindow.installStatusText = "Could not queue install (HTTP " + xhr.status + ").";
             }
         };
         xhr.send(JSON.stringify({ package_name: pkg, source: source }));
@@ -257,13 +309,15 @@ ApplicationWindow {
 
     function resolveConfirmation(approved) {
         var confId = storeWindow.pendingConfirmationId;
-        if (!confId || storeWindow.isInstalling) {
+        var pkg = storeWindow.pendingPackageName;
+        confirmSheet.close();
+        if (!confId) {
             return;
         }
         if (approved) {
-            storeWindow.isInstalling = true;
-            storeWindow.statusIsError = false;
-            storeWindow.statusMessage = "Installing package...";
+            storeWindow.installingPkg = pkg;
+            storeWindow.installStatusIsError = false;
+            storeWindow.installStatusText = "Installing " + (storeWindow.pendingAppName || pkg) + "...";
         }
         var xhr = new XMLHttpRequest();
         xhr.open("POST", storeWindow.daemonUrl + "/confirm");
@@ -272,36 +326,75 @@ ApplicationWindow {
             if (xhr.readyState !== XMLHttpRequest.DONE) {
                 return;
             }
-            storeWindow.isInstalling = false;
             storeWindow.pendingConfirmationId = "";
-            storeWindow.pendingReason = "";
             if (!approved) {
-                storeWindow.statusIsError = false;
-                storeWindow.statusMessage = "Installation cancelled.";
+                storeWindow.installingPkg = "";
+                storeWindow.installStatusIsError = false;
+                storeWindow.installStatusText = "Installation cancelled.";
                 return;
             }
             if (xhr.status === 200) {
                 try {
                     var res = JSON.parse(xhr.responseText);
+                    if (res.async) {
+                        installPollTimer.start();
+                        return;
+                    }
+                    storeWindow.installingPkg = "";
                     var out = res.output || {};
-                    if (out.executed) {
-                        storeWindow.statusIsError = false;
-                        storeWindow.statusMessage = "Installed " + (out.package_name || "package") + " (" + (out.source || "") + ").";
+                    if (out.executed || out.dry_run) {
+                        storeWindow.installStatusIsError = false;
+                        storeWindow.installStatusText = "Installed " + (out.package_name || pkg) + ".";
                         storeWindow.fetchInstalled();
                     } else {
-                        storeWindow.statusIsError = true;
-                        storeWindow.statusMessage = "Install failed: " + (out.stderr || out.error || ("exit code " + out.returncode));
+                        storeWindow.installStatusIsError = true;
+                        storeWindow.installStatusText = "Install failed: " + (out.stderr || out.error || ("exit code " + out.returncode));
                     }
                 } catch (e) {
-                    storeWindow.statusIsError = true;
-                    storeWindow.statusMessage = "Install finished with unparseable response.";
+                    storeWindow.installingPkg = "";
+                    storeWindow.installStatusIsError = true;
+                    storeWindow.installStatusText = "Install returned an invalid response.";
                 }
             } else {
-                storeWindow.statusIsError = true;
-                storeWindow.statusMessage = "Confirmation failed (HTTP " + xhr.status + ").";
+                storeWindow.installingPkg = "";
+                storeWindow.installStatusIsError = true;
+                storeWindow.installStatusText = "Confirmation failed (HTTP " + xhr.status + ").";
             }
         };
         xhr.send(JSON.stringify({ confirmation_id: confId, approved: approved }));
+    }
+
+    Timer {
+        id: installPollTimer
+        interval: 1000
+        repeat: true
+        onTriggered: {
+            var xhr = new XMLHttpRequest();
+            xhr.open("GET", storeWindow.daemonUrl + "/packages/install-status");
+            xhr.onreadystatechange = function() {
+                if (xhr.readyState === XMLHttpRequest.DONE && xhr.status === 200) {
+                    try {
+                        var data = JSON.parse(xhr.responseText);
+                        if (data.status === "installing") {
+                            storeWindow.installStatusIsError = false;
+                            storeWindow.installStatusText = data.message || "Installing...";
+                        } else if (data.status === "installed") {
+                            installPollTimer.stop();
+                            storeWindow.installingPkg = "";
+                            storeWindow.installStatusIsError = false;
+                            storeWindow.installStatusText = data.message || "Installed successfully.";
+                            storeWindow.fetchInstalled();
+                        } else if (data.status === "error") {
+                            installPollTimer.stop();
+                            storeWindow.installingPkg = "";
+                            storeWindow.installStatusIsError = true;
+                            storeWindow.installStatusText = data.message || "Installation failed.";
+                        }
+                    } catch (e) {}
+                }
+            };
+            xhr.send();
+        }
     }
 
     Component.onCompleted: {
@@ -309,46 +402,313 @@ ApplicationWindow {
         fetchInstalled();
     }
 
-    ColumnLayout {
-        anchors.fill: parent
-        spacing: 0
+    // macOS-style modal install confirmation sheet
+    Dialog {
+        id: confirmSheet
+        modal: true
+        anchors.centerIn: parent
+        width: 390
+        padding: 20
+        closePolicy: Popup.CloseOnEscape
 
-        // Header strip with Cutefish segmented source filter & 1px header hairline
-        Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 62
+        background: Rectangle {
+            radius: Theme.bigRadius + 2
+            color: Theme.secondBackground
+            border.color: Theme.cardBorder
+            border.width: 1
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 16
 
             RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: Theme.dialogMargin
-                anchors.rightMargin: Theme.dialogMargin
-                spacing: Theme.largeSpacing
+                Layout.fillWidth: true
+                spacing: 14
+
+                Rectangle {
+                    Layout.preferredWidth: 56
+                    Layout.preferredHeight: 56
+                    radius: 13
+                    color: sheetIconImg.status === Image.Ready ? "transparent" : Theme.highlight
+
+                    Image {
+                        id: sheetIconImg
+                        anchors.fill: parent
+                        source: storeWindow.iconUrlFor(storeWindow.pendingIconKey, "")
+                        fillMode: Image.PreserveAspectFit
+                        visible: status === Image.Ready
+                    }
+
+                    Text {
+                        anchors.centerIn: parent
+                        visible: sheetIconImg.status !== Image.Ready
+                        text: (storeWindow.pendingAppName || "AP").slice(0, 2).toUpperCase()
+                        color: "#FFFFFF"
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 18
+                        font.weight: Font.Bold
+                    }
+                }
 
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 2
+                    spacing: 4
 
                     Label {
-                        text: "Odyssey Software Center"
+                        text: "Install " + storeWindow.pendingAppName + "?"
                         color: Theme.text
                         font.family: Theme.fontFamily
                         font.pixelSize: 16
                         font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
                     }
 
                     Label {
-                        text: "Curated everyday apps, Flathub, and Debian APT"
+                        text: storeWindow.pendingPackageName + " · " + storeWindow.pendingSource.toUpperCase()
                         color: Theme.disabledText
                         font.family: Theme.fontFamily
                         font.pixelSize: 12
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+                    }
+                }
+            }
+
+            Label {
+                Layout.fillWidth: true
+                text: storeWindow.pendingReason
+                color: Theme.disabledText
+                font.family: Theme.fontFamily
+                font.pixelSize: 12
+                wrapMode: Text.Wrap
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                Item { Layout.fillWidth: true }
+
+                Button {
+                    id: sheetCancelBtn
+                    text: "Cancel"
+                    implicitHeight: 34
+                    leftPadding: 16
+                    rightPadding: 16
+                    onClicked: storeWindow.resolveConfirmation(false)
+
+                    contentItem: Text {
+                        text: sheetCancelBtn.text
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 13
+                        color: Theme.text
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+
+                    background: Rectangle {
+                        radius: Theme.smallRadius
+                        color: sheetCancelBtn.down ? Theme.buttonPressed : (sheetCancelBtn.hovered ? Theme.buttonHovered : Theme.alternateBackground)
+                        border.color: Theme.separator
+                        border.width: 1
                     }
                 }
 
-                // Cutefish SegmentedControl (All | APT | Flatpak)
+                Button {
+                    id: sheetInstallBtn
+                    text: "Install"
+                    implicitHeight: 34
+                    leftPadding: 18
+                    rightPadding: 18
+                    onClicked: storeWindow.resolveConfirmation(true)
+
+                    contentItem: Text {
+                        text: sheetInstallBtn.text
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                        color: Theme.highlightedText
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+
+                    background: Rectangle {
+                        radius: Theme.smallRadius
+                        color: sheetInstallBtn.down ? Theme.highlightPressed : Theme.highlight
+                    }
+                }
+            }
+        }
+    }
+
+    RowLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        // LEFT SIDEBAR (macOS App Store style)
+        Rectangle {
+            Layout.preferredWidth: 222
+            Layout.fillHeight: true
+            color: Theme.darkMode ? "#232326" : "#ECEEF4"
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 14
+                spacing: 12
+
+                // Spotlight search capsule
                 Rectangle {
-                    Layout.preferredWidth: 224
-                    Layout.preferredHeight: 32
-                    radius: Theme.mediumRadius
+                    Layout.fillWidth: true
+                    height: 34
+                    radius: 9
+                    color: Theme.secondBackground
+                    border.color: searchBox.activeFocus ? Theme.highlight : Theme.cardBorder
+                    border.width: searchBox.activeFocus ? 1.5 : 1
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 8
+                        spacing: 6
+
+                        Text {
+                            text: "⌕"
+                            color: Theme.disabledText
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 14
+                        }
+
+                        TextField {
+                            id: searchBox
+                            Layout.fillWidth: true
+                            placeholderText: "Search"
+                            placeholderTextColor: Theme.placeholderText
+                            color: Theme.text
+                            selectionColor: Theme.selectionColor
+                            selectedTextColor: Theme.text
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 13
+                            background: Item {}
+                            onAccepted: storeWindow.searchPackages(text)
+                            onTextChanged: {
+                                if (text.trim().length === 0) {
+                                    storeWindow.installStatusText = "";
+                                    storeWindow.populateCatalog();
+                                }
+                            }
+                        }
+
+                        Button {
+                            visible: searchBox.text.length > 0
+                            text: "×"
+                            implicitWidth: 18
+                            implicitHeight: 18
+                            onClicked: searchBox.text = ""
+                            background: Item {}
+                            contentItem: Text {
+                                text: "×"
+                                color: Theme.disabledText
+                                font.pixelSize: 13
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                        }
+                    }
+                }
+
+                // Category navigation list
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 3
+
+                    Repeater {
+                        model: storeWindow.sidebarItems
+
+                        delegate: Rectangle {
+                            Layout.fillWidth: true
+                            height: 36
+                            radius: 8
+                            property bool selected: searchBox.text.trim().length === 0 && storeWindow.activeCategory === modelData.value
+                            color: selected
+                                ? (Theme.darkMode ? "#34343A" : "#DCE1EC")
+                                : (navMouse.containsMouse ? (Theme.darkMode ? "#2B2B30" : "#E3E6EE") : "transparent")
+
+                            MouseArea {
+                                id: navMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    searchBox.text = "";
+                                    storeWindow.activeCategory = modelData.value;
+                                    storeWindow.populateCatalog();
+                                }
+                            }
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 10
+                                anchors.rightMargin: 10
+                                spacing: 10
+
+                                Text {
+                                    text: modelData.glyph
+                                    color: modelData.color
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 13
+                                    font.weight: Font.Bold
+                                    Layout.preferredWidth: 20
+                                    horizontalAlignment: Text.AlignHCenter
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: modelData.label
+                                    color: Theme.text
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 13
+                                    font.weight: parent.parent.selected ? Font.DemiBold : Font.Normal
+                                    elide: Text.ElideRight
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Item { Layout.fillHeight: true }
+
+                // Ask Odyssey AI helper button (appears cleanly when searching or anytime)
+                Button {
+                    id: askAiBtn
+                    Layout.fillWidth: true
+                    text: storeWindow.isAskingAi ? "Asking Odyssey..." : "Ask AI Recommendations"
+                    enabled: !storeWindow.isAskingAi && searchBox.text.trim().length > 0
+                    visible: searchBox.text.trim().length > 0
+                    implicitHeight: 32
+                    onClicked: storeWindow.askAiSuggestions(searchBox.text)
+
+                    contentItem: Text {
+                        text: askAiBtn.text
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                        color: askAiBtn.enabled ? Theme.highlightedText : Theme.disabledText
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+
+                    background: Rectangle {
+                        radius: 8
+                        color: !askAiBtn.enabled ? Theme.alternateBackground : (askAiBtn.down ? Theme.highlightPressed : Theme.highlight)
+                    }
+                }
+
+                // Bottom source filter pill
+                Rectangle {
+                    Layout.fillWidth: true
+                    height: 30
+                    radius: 8
                     color: Theme.segmentedTrack
 
                     Row {
@@ -366,7 +726,6 @@ ApplicationWindow {
                             delegate: MouseArea {
                                 width: (parent.width - 4) / 3
                                 height: parent.height
-                                hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
                                     storeWindow.activeSource = modelData.value;
@@ -381,16 +740,14 @@ ApplicationWindow {
 
                                 Rectangle {
                                     anchors.fill: parent
-                                    radius: Theme.smallRadius
+                                    radius: 6
                                     color: parent.selected ? Theme.segmentedPlate : "transparent"
-                                    border.color: parent.selected ? Theme.segmentedEdge : "transparent"
-                                    border.width: 1
 
                                     Text {
                                         anchors.centerIn: parent
                                         text: modelData.label
                                         font.family: Theme.fontFamily
-                                        font.pixelSize: 12
+                                        font.pixelSize: 11
                                         font.weight: parent.parent.selected ? Font.DemiBold : Font.Normal
                                         color: parent.parent.selected ? Theme.text : Theme.disabledText
                                     }
@@ -400,491 +757,368 @@ ApplicationWindow {
                     }
                 }
             }
-
-            Rectangle {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                height: 1
-                color: Theme.headerSeparator
-            }
         }
 
-        ColumnLayout {
+        // Hairline sidebar separator
+        Rectangle {
+            Layout.preferredWidth: 1
+            Layout.fillHeight: true
+            color: Theme.separator
+        }
+
+        // MAIN CONTENT CANVAS
+        Flickable {
+            id: mainScroll
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.margins: Theme.dialogMargin
-            spacing: Theme.cardGap
+            contentWidth: width
+            contentHeight: canvasCol.implicitHeight + 48
+            clip: true
+            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-            // Category pills for browsing curated apps
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 6
-                visible: searchBox.text.trim().length === 0
+            ColumnLayout {
+                id: canvasCol
+                width: mainScroll.width - 56
+                x: 28
+                y: 22
+                spacing: 18
 
-                Repeater {
-                    model: [
-                        { label: "Discover", value: "discover" },
-                        { label: "Productivity", value: "productivity" },
-                        { label: "Creative", value: "creative" },
-                        { label: "Media", value: "media" },
-                        { label: "Developer", value: "developer" },
-                        { label: "Windows Apps", value: "windows" },
-                        { label: "Android", value: "android" }
-                    ]
-
-                    delegate: Button {
-                        id: catBtn
-                        text: modelData.label
-                        property bool selected: storeWindow.activeCategory === modelData.value
-                        implicitHeight: 30
-                        leftPadding: 12
-                        rightPadding: 12
-                        onClicked: {
-                            storeWindow.activeCategory = modelData.value;
-                            storeWindow.populateCatalog();
-                        }
-
-                        contentItem: Text {
-                            text: catBtn.text
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 12
-                            font.weight: catBtn.selected ? Font.DemiBold : Font.Normal
-                            color: catBtn.selected ? Theme.highlightedText : Theme.text
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                        }
-
-                        background: Rectangle {
-                            radius: Theme.smallRadius
-                            color: catBtn.selected
-                                ? Theme.highlight
-                                : (catBtn.hovered ? Theme.alternateBackground : Theme.secondBackground)
-                            border.color: catBtn.selected ? Theme.highlight : Theme.cardBorder
-                            border.width: 1
-                        }
-                    }
-                }
-
-                Item { Layout.fillWidth: true }
-            }
-
-            // Search + Ask AI row
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-
-                Rectangle {
+                // Page header + status pill
+                RowLayout {
                     Layout.fillWidth: true
-                    height: 38
-                    radius: Theme.smallRadius
-                    color: Theme.secondBackground
-                    border.color: searchBox.activeFocus ? Theme.highlight : Theme.fieldBorder
-                    border.width: searchBox.activeFocus ? 1.5 : 1
+                    spacing: 12
 
-                    TextField {
-                        id: searchBox
-                        anchors.fill: parent
-                        anchors.leftMargin: 12
-                        anchors.rightMargin: 12
-                        placeholderText: "Search apps or describe what you need (e.g. 'vlc' or 'video editor')..."
-                        placeholderTextColor: Theme.placeholderText
+                    Label {
+                        Layout.fillWidth: true
+                        text: storeWindow.sectionTitle()
                         color: Theme.text
-                        selectionColor: Theme.selectionColor
-                        selectedTextColor: Theme.text
                         font.family: Theme.fontFamily
-                        font.pixelSize: 13
-                        background: Item {}
-                        onAccepted: storeWindow.searchPackages(text)
-                        onTextChanged: {
-                            if (text.trim().length === 0) {
-                                storeWindow.statusMessage = "";
-                                storeWindow.populateCatalog();
-                            }
-                        }
-                    }
-                }
-
-                Button {
-                    id: searchBtn
-                    text: storeWindow.isSearching ? "Searching..." : "Search"
-                    enabled: !storeWindow.isSearching
-                    implicitHeight: 38
-                    leftPadding: 16
-                    rightPadding: 16
-                    onClicked: storeWindow.searchPackages(searchBox.text)
-
-                    contentItem: Text {
-                        text: searchBtn.text
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 13
-                        font.weight: Font.Medium
-                        color: Theme.highlightedText
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
+                        font.pixelSize: 26
+                        font.weight: Font.Bold
                     }
 
-                    background: Rectangle {
-                        radius: Theme.mediumRadius
-                        color: searchBtn.down ? Theme.highlightPressed : Theme.highlight
-                    }
-                }
-
-                Button {
-                    id: aiBtn
-                    text: storeWindow.isAskingAi ? "Thinking..." : "Ask AI"
-                    enabled: !storeWindow.isAskingAi && searchBox.text.trim().length > 0
-                    implicitHeight: 38
-                    leftPadding: 14
-                    rightPadding: 14
-                    onClicked: storeWindow.askAiSuggestions(searchBox.text)
-
-                    contentItem: Text {
-                        text: aiBtn.text
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 13
-                        font.weight: Font.Medium
-                        color: aiBtn.enabled ? Theme.text : Theme.disabledText
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-
-                    background: Rectangle {
-                        radius: Theme.mediumRadius
-                        color: !aiBtn.enabled
-                            ? Theme.alternateBackground
-                            : (aiBtn.down ? Theme.buttonPressed : (aiBtn.hovered ? Theme.buttonHovered : Theme.secondBackground))
-                        border.color: Theme.separator
+                    Rectangle {
+                        visible: storeWindow.installStatusText.length > 0 || storeWindow.installingPkg.length > 0
+                        height: 30
+                        implicitWidth: statusPillRow.implicitWidth + 20
+                        radius: 15
+                        color: storeWindow.installStatusIsError ? Theme.destructiveSoft : Theme.secondBackground
+                        border.color: storeWindow.installStatusIsError ? Theme.destructiveBorder : Theme.cardBorder
                         border.width: 1
-                    }
-                }
-            }
 
-            // AI suggestion card
-            Rectangle {
-                visible: storeWindow.aiRecommendation.length > 0
-                Layout.fillWidth: true
-                implicitHeight: aiRecCol.implicitHeight + (Theme.cardPadV * 2)
-                radius: Theme.bigRadius
-                color: Theme.highlightSoft
-                border.color: Theme.highlightBorder
-                border.width: 1
+                        RowLayout {
+                            id: statusPillRow
+                            anchors.centerIn: parent
+                            spacing: 6
 
-                Column {
-                    id: aiRecCol
-                    anchors.fill: parent
-                    anchors.leftMargin: Theme.cardPadH
-                    anchors.rightMargin: Theme.cardPadH
-                    anchors.topMargin: Theme.cardPadV
-                    anchors.bottomMargin: Theme.cardPadV
-                    spacing: 6
-
-                    RowLayout {
-                        width: parent.width
-                        Text {
-                            Layout.fillWidth: true
-                            text: "Odyssey AI Recommendations"
-                            color: Theme.highlight
-                            font.family: Theme.fontFamily
-                            font.weight: Font.DemiBold
-                            font.pixelSize: 12
-                        }
-                        Button {
-                            id: dismissAiBtn
-                            text: "×"
-                            implicitWidth: 22
-                            implicitHeight: 22
-                            onClicked: storeWindow.aiRecommendation = ""
-                            contentItem: Text {
-                                text: dismissAiBtn.text
-                                color: Theme.disabledText
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
-                            }
-                            background: Rectangle {
-                                radius: Theme.smallSpacing
-                                color: dismissAiBtn.hovered ? Theme.buttonHovered : "transparent"
-                            }
-                        }
-                    }
-
-                    TextEdit {
-                        width: parent.width
-                        text: storeWindow.aiRecommendation
-                        readOnly: true
-                        selectByMouse: true
-                        selectionColor: Theme.selectionColor
-                        selectedTextColor: Theme.text
-                        wrapMode: TextEdit.Wrap
-                        color: Theme.text
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 13
-                    }
-                }
-            }
-
-            // Confirmation banner (Deny left / Approve right per Cutefish design-rules.md)
-            Rectangle {
-                visible: storeWindow.pendingConfirmationId.length > 0
-                Layout.fillWidth: true
-                height: 60
-                radius: Theme.bigRadius
-                color: Theme.warningBg
-                border.color: Theme.warningBorder
-                border.width: 1
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: Theme.cardPadH
-                    anchors.rightMargin: Theme.cardPadH
-                    spacing: 8
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: storeWindow.pendingReason
-                        color: Theme.warningText
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 13
-                        wrapMode: Text.Wrap
-                    }
-
-                    Button {
-                        id: storeDenyBtn
-                        text: "Deny"
-                        enabled: !storeWindow.isInstalling
-                        implicitHeight: 32
-                        leftPadding: 12
-                        rightPadding: 12
-                        onClicked: storeWindow.resolveConfirmation(false)
-                        contentItem: Text {
-                            text: storeDenyBtn.text
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 13
-                            color: Theme.text
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                        }
-                        background: Rectangle {
-                            radius: Theme.smallRadius
-                            color: storeDenyBtn.down ? Theme.buttonPressed : Theme.secondBackground
-                            border.color: Theme.separator
-                            border.width: 1
-                        }
-                    }
-
-                    Button {
-                        id: storeApproveBtn
-                        text: "Approve"
-                        enabled: !storeWindow.isInstalling
-                        implicitHeight: 32
-                        leftPadding: 14
-                        rightPadding: 14
-                        onClicked: storeWindow.resolveConfirmation(true)
-                        contentItem: Text {
-                            text: storeApproveBtn.text
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 13
-                            font.weight: Font.Medium
-                            color: Theme.highlightedText
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                        }
-                        background: Rectangle {
-                            radius: Theme.smallRadius
-                            color: storeApproveBtn.down ? Theme.highlightPressed : Theme.highlight
-                        }
-                    }
-                }
-            }
-
-            // Status / progress banner
-            Rectangle {
-                visible: storeWindow.statusMessage.length > 0 || storeWindow.isInstalling
-                Layout.fillWidth: true
-                height: 40
-                radius: Theme.mediumRadius
-                color: storeWindow.statusIsError ? Theme.destructiveSoft : Theme.secondBackground
-                border.color: storeWindow.statusIsError ? Theme.destructiveBorder : Theme.cardBorder
-                border.width: 1
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: Theme.cardPadH
-                    anchors.rightMargin: Theme.cardPadH
-                    spacing: 8
-
-                    BusyIndicator {
-                        running: storeWindow.isInstalling
-                        visible: running
-                        implicitWidth: 16
-                        implicitHeight: 16
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: storeWindow.statusMessage
-                        color: storeWindow.statusIsError ? Theme.destructive : Theme.text
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 13
-                        elide: Text.ElideRight
-                    }
-                }
-            }
-
-            // Apps / packages card list
-            ListView {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                model: appsModel
-                spacing: Theme.cardGap
-                clip: true
-                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
-                delegate: Rectangle {
-                    width: ListView.view.width
-                    height: 70
-                    radius: Theme.bigRadius
-                    color: Theme.secondBackground
-                    border.color: Theme.cardBorder
-                    border.width: 1
-
-                    property bool isInstalled: !!storeWindow.installedMap[packageName]
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: Theme.cardPadH
-                        anchors.rightMargin: Theme.cardPadH
-                        anchors.topMargin: Theme.cardPadV
-                        anchors.bottomMargin: Theme.cardPadV
-                        spacing: Theme.cardGap
-
-                        // Real app icon image when available, with Cutefish color badge fallback
-                        Rectangle {
-                            Layout.preferredWidth: 42
-                            Layout.preferredHeight: 42
-                            radius: Theme.mediumRadius
-                            color: iconImg.status === Image.Ready ? "transparent" : (badgeColor || Theme.highlight)
-
-                            Image {
-                                id: iconImg
-                                anchors.fill: parent
-                                source: iconPath || ""
-                                fillMode: Image.PreserveAspectFit
-                                visible: status === Image.Ready
+                            BusyIndicator {
+                                running: storeWindow.installingPkg.length > 0
+                                visible: running
+                                implicitWidth: 14
+                                implicitHeight: 14
                             }
 
                             Text {
-                                anchors.centerIn: parent
-                                visible: iconImg.status !== Image.Ready
-                                text: badge || name.slice(0, 2).toUpperCase()
+                                text: storeWindow.installStatusText
+                                color: storeWindow.installStatusIsError ? Theme.destructive : Theme.text
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 12
+                            }
+                        }
+                    }
+                }
+
+                // HERO FEATURED BANNER (Discover view)
+                Rectangle {
+                    visible: storeWindow.activeCategory === "discover" && searchBox.text.trim().length === 0
+                    Layout.fillWidth: true
+                    height: 158
+                    radius: 16
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: "#0D5C45" }
+                        GradientStop { position: 1.0; color: "#0B3A2E" }
+                    }
+
+                    property bool heroInstalled: !!storeWindow.installedMap["firefox-esr"] || !!storeWindow.installedMap["firefox"]
+                    property bool heroInstalling: storeWindow.installingPkg === "firefox-esr"
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.margins: 24
+                        spacing: 20
+
+                        Image {
+                            Layout.preferredWidth: 84
+                            Layout.preferredHeight: 84
+                            source: Qt.resolvedUrl("icons/firefox.svg")
+                            fillMode: Image.PreserveAspectFit
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 5
+
+                            Text {
+                                text: "FEATURED BROWSER"
+                                color: "#86EFAC"
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 11
+                                font.weight: Font.Bold
+                                font.letterSpacing: 1.1
+                            }
+
+                            Text {
+                                text: "Firefox"
                                 color: "#FFFFFF"
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 22
+                                font.weight: Font.Bold
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Fast, private web browsing with strong tracking protection and rich extensions."
+                                color: "#D1FAE5"
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 13
+                                wrapMode: Text.Wrap
+                            }
+                        }
+
+                        Button {
+                            id: heroBtn
+                            text: parent.parent.heroInstalling ? "..." : (parent.parent.heroInstalled ? "OPEN" : "GET")
+                            enabled: storeWindow.installingPkg.length === 0
+                            implicitWidth: 82
+                            implicitHeight: 34
+                            onClicked: {
+                                if (parent.parent.heroInstalled) {
+                                    storeWindow.openApp("firefox");
+                                } else {
+                                    storeWindow.requestInstall("Firefox", "firefox-esr", "apt", "firefox");
+                                }
+                            }
+
+                            contentItem: Text {
+                                text: heroBtn.text
+                                color: "#0B3A2E"
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 13
                                 font.weight: Font.Bold
-                            }
-                        }
-
-                        Column {
-                            Layout.fillWidth: true
-                            spacing: 4
-
-                            RowLayout {
-                                spacing: 8
-                                Text {
-                                    text: name
-                                    color: Theme.text
-                                    font.family: Theme.fontFamily
-                                    font.weight: Font.DemiBold
-                                    font.pixelSize: 14
-                                }
-                                Rectangle {
-                                    radius: 6
-                                    color: source === "flatpak" ? Theme.badgeFlatpakBg : Theme.badgeAptBg
-                                    implicitWidth: badgeTxt.implicitWidth + 12
-                                    implicitHeight: 20
-                                    Text {
-                                        id: badgeTxt
-                                        anchors.centerIn: parent
-                                        text: source.toUpperCase()
-                                        color: source === "flatpak" ? Theme.badgeFlatpakText : Theme.badgeAptText
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 10
-                                        font.weight: Font.DemiBold
-                                    }
-                                }
-                                Rectangle {
-                                    visible: isInstalled
-                                    radius: 6
-                                    color: Theme.highlightSoft
-                                    border.color: Theme.highlightBorder
-                                    border.width: 1
-                                    implicitWidth: installedTxt.implicitWidth + 12
-                                    implicitHeight: 20
-                                    Text {
-                                        id: installedTxt
-                                        anchors.centerIn: parent
-                                        text: "Installed"
-                                        color: Theme.highlight
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 10
-                                        font.weight: Font.DemiBold
-                                    }
-                                }
-                                Text {
-                                    visible: packageName !== name
-                                    text: packageName
-                                    color: Theme.disabledText
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 11
-                                }
-                            }
-
-                            Text {
-                                width: parent.width
-                                text: summary
-                                color: Theme.disabledText
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 12
-                                elide: Text.ElideRight
-                            }
-                        }
-
-                        Button {
-                            id: actionBtn
-                            text: isInstalled ? "Open" : "Install"
-                            enabled: !storeWindow.isInstalling
-                            implicitHeight: 32
-                            leftPadding: 14
-                            rightPadding: 14
-                            onClicked: {
-                                if (isInstalled) {
-                                    storeWindow.openApp(appQuery || name);
-                                } else {
-                                    storeWindow.requestInstall(packageName, source);
-                                }
-                            }
-
-                            contentItem: Text {
-                                text: actionBtn.text
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 13
-                                font.weight: Font.Medium
-                                color: isInstalled
-                                    ? Theme.text
-                                    : (actionBtn.enabled ? Theme.highlightedText : Theme.disabledText)
                                 horizontalAlignment: Text.AlignHCenter
                                 verticalAlignment: Text.AlignVCenter
                             }
 
                             background: Rectangle {
-                                radius: Theme.smallRadius
-                                color: isInstalled
-                                    ? (actionBtn.down ? Theme.buttonPressed : (actionBtn.hovered ? Theme.buttonHovered : Theme.alternateBackground))
-                                    : (!actionBtn.enabled
-                                        ? Theme.alternateBackground
-                                        : (actionBtn.down ? Theme.highlightPressed : Theme.highlight))
-                                border.color: isInstalled ? Theme.separator : "transparent"
-                                border.width: isInstalled ? 1 : 0
+                                radius: 17
+                                color: heroBtn.down ? "#D1FAE5" : (heroBtn.hovered ? "#ECFDF5" : "#FFFFFF")
+                            }
+                        }
+                    }
+                }
+
+                // AI suggestion card (when Ask AI used)
+                Rectangle {
+                    visible: storeWindow.aiRecommendation.length > 0
+                    Layout.fillWidth: true
+                    implicitHeight: aiRecCol.implicitHeight + 24
+                    radius: 14
+                    color: Theme.highlightSoft
+                    border.color: Theme.highlightBorder
+                    border.width: 1
+
+                    Column {
+                        id: aiRecCol
+                        anchors.fill: parent
+                        anchors.margins: 12
+                        spacing: 6
+
+                        RowLayout {
+                            width: parent.width
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Odyssey AI Recommendations"
+                                color: Theme.highlight
+                                font.family: Theme.fontFamily
+                                font.weight: Font.DemiBold
+                                font.pixelSize: 12
+                            }
+                            Button {
+                                text: "×"
+                                implicitWidth: 20
+                                implicitHeight: 20
+                                onClicked: storeWindow.aiRecommendation = ""
+                                background: Item {}
+                                contentItem: Text {
+                                    text: "×"
+                                    color: Theme.disabledText
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                }
+                            }
+                        }
+
+                        TextEdit {
+                            width: parent.width
+                            text: storeWindow.aiRecommendation
+                            readOnly: true
+                            selectByMouse: true
+                            wrapMode: TextEdit.Wrap
+                            color: Theme.text
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 13
+                        }
+                    }
+                }
+
+                // Empty installed placeholder
+                Label {
+                    visible: appsModel.count === 0 && !storeWindow.isSearching
+                    Layout.fillWidth: true
+                    Layout.topMargin: 24
+                    text: storeWindow.activeCategory === "installed"
+                        ? "No curated apps from this list are installed yet."
+                        : "No apps to display."
+                    color: Theme.disabledText
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 13
+                    horizontalAlignment: Text.AlignHCenter
+                }
+
+                // 2-COLUMN MACOS APP STORE GRID
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: mainScroll.width >= 680 ? 2 : 1
+                    columnSpacing: 16
+                    rowSpacing: 14
+
+                    Repeater {
+                        model: appsModel
+
+                        delegate: Rectangle {
+                            Layout.fillWidth: true
+                            height: 86
+                            radius: 14
+                            color: Theme.secondBackground
+                            border.color: cardMouse.containsMouse ? Theme.highlightBorder : Theme.cardBorder
+                            border.width: 1
+
+                            property bool isInstalled: !!storeWindow.installedMap[packageName]
+                            property bool isBusyHere: storeWindow.installingPkg === packageName
+
+                            MouseArea {
+                                id: cardMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                acceptedButtons: Qt.NoButton
+                            }
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 14
+                                anchors.rightMargin: 14
+                                spacing: 14
+
+                                // 54x54 macOS squircle SVG icon with clean fallback
+                                Rectangle {
+                                    Layout.preferredWidth: 54
+                                    Layout.preferredHeight: 54
+                                    radius: 13
+                                    color: cardSvg.status === Image.Ready ? "transparent" : (badgeColor || Theme.highlight)
+
+                                    Image {
+                                        id: cardSvg
+                                        anchors.fill: parent
+                                        source: storeWindow.iconUrlFor(iconKey, iconPath)
+                                        fillMode: Image.PreserveAspectFit
+                                        visible: status === Image.Ready
+                                    }
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        visible: cardSvg.status !== Image.Ready
+                                        text: badge || name.slice(0, 2).toUpperCase()
+                                        color: "#FFFFFF"
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 16
+                                        font.weight: Font.Bold
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 3
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+
+                                        Text {
+                                            text: name
+                                            color: Theme.text
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: 14
+                                            font.weight: Font.DemiBold
+                                            elide: Text.ElideRight
+                                        }
+
+                                        Text {
+                                            text: source === "flatpak" ? "Flathub" : "APT"
+                                            color: Theme.disabledText
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: 10
+                                        }
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: summary
+                                        color: Theme.disabledText
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 12
+                                        elide: Text.ElideRight
+                                    }
+                                }
+
+                                // macOS App Store pill button: GET / ... / OPEN
+                                Button {
+                                    id: pillActionBtn
+                                    text: parent.parent.isBusyHere ? "..." : (parent.parent.isInstalled ? "OPEN" : "GET")
+                                    enabled: storeWindow.installingPkg.length === 0
+                                    implicitWidth: 70
+                                    implicitHeight: 30
+                                    onClicked: {
+                                        if (parent.parent.isInstalled) {
+                                            storeWindow.openApp(appQuery || name);
+                                        } else {
+                                            storeWindow.requestInstall(name, packageName, source, iconKey);
+                                        }
+                                    }
+
+                                    contentItem: Text {
+                                        text: pillActionBtn.text
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 12
+                                        font.weight: Font.Bold
+                                        color: parent.parent.isInstalled
+                                            ? Theme.text
+                                            : (pillActionBtn.enabled ? Theme.highlight : Theme.disabledText)
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                    }
+
+                                    background: Rectangle {
+                                        radius: 15
+                                        color: parent.parent.isInstalled
+                                            ? (pillActionBtn.down ? Theme.buttonPressed : (pillActionBtn.hovered ? Theme.buttonHovered : Theme.alternateBackground))
+                                            : (pillActionBtn.down
+                                                ? (Theme.darkMode ? "#264B7A" : "#D2E4FF")
+                                                : (pillActionBtn.hovered
+                                                    ? (Theme.darkMode ? "#203D63" : "#DCEAFF")
+                                                    : (Theme.darkMode ? "#1A304E" : "#EBF2FF")))
+                                    }
+                                }
                             }
                         }
                     }

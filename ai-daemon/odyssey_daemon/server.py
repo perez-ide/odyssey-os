@@ -5,24 +5,27 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote_plus, urlparse
 
 from . import __version__
 from .config import DaemonConfig, load_config
 from .history import HistoryStore
-from .model_manager import ModelManager, _detect_current_theme
+from .model_manager import ModelManager, _detect_current_theme, strip_think_tags
 from .permissions import PermissionGate, wrap_untrusted_text
 from .setup_manager import SetupManager
 from .tools import (
     _PACKAGE_NAME_RE,
+    _SITE_SHORTCUTS,
     _handle_set_dark_mode,
     ToolRegistry,
     build_default_registry,
     capture_screen,
     list_installed_packages,
+    normalize_target_url,
     search_packages,
     set_accent_color,
     summarize_tool_results,
@@ -81,6 +84,18 @@ _SYSTEM_KEYWORDS = (
     "undo",
     "turn on",
     "turn off",
+    "browser",
+    "website",
+    "youtube",
+    "google",
+    "github",
+    "gmail",
+    "reddit",
+    "netflix",
+    "http",
+    "read",
+    ".com",
+    ".org",
 )
 
 
@@ -184,6 +199,73 @@ def _resolve_theme_tool_fallback(
     return tool_calls
 
 
+_READ_SYNTHESIS_TOOLS = {"search_files", "get_recent_files", "list_apps", "read_file_preview"}
+
+
+def _resolve_url_tool_fallback(prompt: str, tool_calls: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Route website requests and misrouted `open_app(site)` calls to `open_url`."""
+    rewritten: List[Dict[str, Any]] = []
+    saw_open_url = False
+    for call in tool_calls:
+        fn = call.get("function") or {}
+        name = fn.get("name")
+        if name == "open_url":
+            saw_open_url = True
+            rewritten.append(call)
+            continue
+        if name == "open_app":
+            raw_args = fn.get("arguments", "{}")
+            try:
+                parsed = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+            except (ValueError, TypeError):
+                parsed = {}
+            app_val = str(parsed.get("app_name", "")).strip()
+            site_url = normalize_target_url(app_val)
+            if site_url:
+                saw_open_url = True
+                rewritten.append(
+                    {
+                        **call,
+                        "function": {
+                            "name": "open_url",
+                            "arguments": json.dumps({"url": site_url}),
+                        },
+                    }
+                )
+                continue
+        rewritten.append(call)
+
+    if saw_open_url:
+        return rewritten
+
+    lowered = prompt.strip().lower()
+    # Match explicit web search like "search google for cats" or "search youtube for lo-fi"
+    m_search = re.search(r"\bsearch\s+(google|youtube|duckduckgo)\s+for\s+(.+)$", lowered)
+    if m_search:
+        site, q = m_search.group(1), quote_plus(m_search.group(2).strip())
+        if site == "youtube":
+            target = f"https://www.youtube.com/results?search_query={q}"
+        elif site == "duckduckgo":
+            target = f"https://duckduckgo.com/?q={q}"
+        else:
+            target = f"https://www.google.com/search?q={q}"
+        return [{"function": {"name": "open_url", "arguments": json.dumps({"url": target})}}]
+
+    if not rewritten and re.search(r"\b(open|go to|visit|browse|launch|watch|load)\b", lowered):
+        # Explicit URL or domain in prompt
+        m_url = re.search(r"(https?://\S+|[a-zA-Z0-9-]+\.(?:com|org|net|io|dev|edu|ai|tv)(?:/\S*)?)", prompt.strip())
+        if m_url:
+            target = normalize_target_url(m_url.group(1).rstrip(".,!?"))
+            if target:
+                return [{"function": {"name": "open_url", "arguments": json.dumps({"url": target})}}]
+        # Known website shortcut word (e.g. "open youtube on browser")
+        for site_key, site_url in _SITE_SHORTCUTS.items():
+            if re.search(rf"\b{re.escape(site_key)}\b", lowered):
+                return [{"function": {"name": "open_url", "arguments": json.dumps({"url": site_url})}}]
+
+    return rewritten
+
+
 class OdysseyAgentService:
     """Coordinates model inference, tool calls, and permission checks."""
 
@@ -201,6 +283,13 @@ class OdysseyAgentService:
         self.models = ModelManager(config)
         self.history = HistoryStore(config.history_path)
         self.setup = SetupManager(models_dir=config.models_dir, dry_run=config.dry_run)
+        self._install_lock = threading.Lock()
+        self._install_state: Dict[str, Any] = {
+            "status": "idle",
+            "package_name": "",
+            "source": "",
+            "message": "",
+        }
 
     def handle_chat(self, body: Dict[str, Any]) -> Dict[str, Any]:
         prompt = str(body.get("prompt", "")).strip()
@@ -275,7 +364,10 @@ class OdysseyAgentService:
         raw_tool_calls = (
             original_tool_calls
             if self.config.dry_run
-            else _resolve_theme_tool_fallback(prompt, prior_entries, original_tool_calls, _detect_current_theme())
+            else _resolve_url_tool_fallback(
+                prompt,
+                _resolve_theme_tool_fallback(prompt, prior_entries, original_tool_calls, _detect_current_theme()),
+            )
         )
         fallback_applied = raw_tool_calls != original_tool_calls
         tool_results: List[Dict[str, Any]] = []
@@ -307,7 +399,42 @@ class OdysseyAgentService:
             else:
                 tool_results.append({"tool": tool_name, "status": "blocked", "reason": decision.reason})
 
-        reply_text = str(message.get("content") or "").strip()
+        raw_reply = str(message.get("content") or "").strip()
+        reply_text, thinking_text = strip_think_tags(raw_reply)
+
+        # Multi-step tool reasoning pass: feed executed read-tool outputs back to the LLM in live mode.
+        executed_reads = [
+            tr for tr in tool_results
+            if tr.get("status") == "executed" and tr.get("tool") in _READ_SYNTHESIS_TOOLS
+        ]
+        if not self.config.dry_run and executed_reads and not fallback_applied:
+            tool_blob = wrap_untrusted_text(
+                "tool_results",
+                json.dumps(executed_reads, ensure_ascii=False)[:6000],
+            )
+            followup_messages = [
+                *messages,
+                {"role": "assistant", "content": reply_text or "Checking that for you."},
+                {
+                    "role": "user",
+                    "content": (
+                        f"Tool results for my request:\n{tool_blob}\n\n"
+                        "Use these results to answer my previous message clearly and concisely."
+                    ),
+                },
+            ]
+            synth = self.models.chat_completion(
+                messages=followup_messages,
+                tools=None,
+                model_tier=model_tier,
+            )
+            synth_raw = str(synth.get("choices", [{}])[0].get("message", {}).get("content") or "").strip()
+            synth_clean, synth_think = strip_think_tags(synth_raw)
+            if synth_clean:
+                reply_text = synth_clean
+            if synth_think:
+                thinking_text = f"{thinking_text}\n{synth_think}".strip()
+
         if (fallback_applied or not reply_text) and tool_results:
             reply_text = summarize_tool_results(tool_results)
 
@@ -322,6 +449,7 @@ class OdysseyAgentService:
         return {
             "session_id": session_id,
             "reply": reply_text,
+            "thinking": thinking_text,
             "model": self.models.active_model.name,
             "state": self.models.status_snapshot(),
             "tool_results": tool_results,
@@ -384,6 +512,42 @@ class OdysseyAgentService:
             return {"status": "executed", "package_name": pkg, "source": source, "output": output}
         return {"status": "blocked", "package_name": pkg, "source": source, "reason": decision.reason}
 
+    def install_status(self) -> Dict[str, Any]:
+        """Return non-blocking background package install progress."""
+        with self._install_lock:
+            return dict(self._install_state)
+
+    def _run_install_async(self, args: Dict[str, Any]) -> None:
+        pkg = str(args.get("package_name", ""))
+        src = str(args.get("source", ""))
+        try:
+            output = self.registry.execute("install_package", args, dry_run=False)
+            self.gate.record_audit("install_package", args, status="executed")
+            with self._install_lock:
+                if output.get("executed"):
+                    self._install_state = {
+                        "status": "installed",
+                        "package_name": pkg,
+                        "source": src,
+                        "message": f"Installed {pkg} ({src}).",
+                    }
+                else:
+                    detail = str(output.get("stderr") or output.get("error") or f"exit code {output.get('returncode')}")
+                    self._install_state = {
+                        "status": "error",
+                        "package_name": pkg,
+                        "source": src,
+                        "message": f"Install failed for {pkg}: {detail}",
+                    }
+        except Exception as exc:  # pragma: no cover - defensive runtime guard
+            with self._install_lock:
+                self._install_state = {
+                    "status": "error",
+                    "package_name": pkg,
+                    "source": src,
+                    "message": f"Install failed for {pkg}: {exc}",
+                }
+
     def handle_confirm(self, body: Dict[str, Any]) -> Dict[str, Any]:
         confirmation_id = str(body.get("confirmation_id", "")).strip()
         approved = bool(body.get("approved", False))
@@ -392,6 +556,31 @@ class OdysseyAgentService:
         action = self.gate.resolve_confirmation(confirmation_id, approved=approved)
         if action is None:
             return {"confirmation_id": confirmation_id, "approved": approved, "executed": False}
+        if action.tool_name == "install_package" and not self.config.dry_run:
+            pkg = str(action.arguments.get("package_name", ""))
+            src = str(action.arguments.get("source", ""))
+            with self._install_lock:
+                self._install_state = {
+                    "status": "installing",
+                    "package_name": pkg,
+                    "source": src,
+                    "message": f"Installing {pkg} ({src})...",
+                }
+            worker = threading.Thread(target=self._run_install_async, args=(action.arguments,), daemon=True)
+            worker.start()
+            return {
+                "confirmation_id": confirmation_id,
+                "approved": True,
+                "executed": True,
+                "async": True,
+                "tool": action.tool_name,
+                "output": {
+                    "package_name": pkg,
+                    "source": src,
+                    "status": "installing",
+                    "executed": True,
+                },
+            }
         output = self.registry.execute(action.tool_name, action.arguments, dry_run=self.config.dry_run)
         return {
             "confirmation_id": confirmation_id,
@@ -451,6 +640,9 @@ def make_handler(service: OdysseyAgentService):
                 return
             if parsed.path == "/packages/installed":
                 self._send_json(HTTPStatus.OK, list_installed_packages(dry_run=service.config.dry_run))
+                return
+            if parsed.path == "/packages/install-status":
+                self._send_json(HTTPStatus.OK, service.install_status())
                 return
             if parsed.path == "/setup/hardware":
                 self._send_json(HTTPStatus.OK, service.setup.hardware_summary())

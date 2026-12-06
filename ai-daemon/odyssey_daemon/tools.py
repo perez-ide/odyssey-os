@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
+from urllib.parse import urlparse
 
 from .permissions import RiskLevel
 
@@ -204,7 +205,9 @@ def _discover_desktop_apps(apps_dirs: Optional[List[Path]] = None) -> List[Deskt
     """Discover installed .desktop applications; user directory entries override system entries."""
     dirs = apps_dirs or [
         Path("/usr/share/applications"),
+        Path("/var/lib/flatpak/exports/share/applications"),
         Path.home() / ".local/share/applications",
+        Path.home() / ".local/share/flatpak/exports/share/applications",
     ]
     by_id: Dict[str, DesktopApp] = {}
     for app_dir in dirs:
@@ -915,6 +918,116 @@ def search_packages(
     return {"query": cleaned, "source": norm_source, "packages": packages[:limit], "dry_run": False}
 
 
+_SITE_SHORTCUTS: Dict[str, str] = {
+    "youtube": "https://www.youtube.com",
+    "yt": "https://www.youtube.com",
+    "google": "https://www.google.com",
+    "github": "https://github.com",
+    "gmail": "https://mail.google.com",
+    "reddit": "https://www.reddit.com",
+    "wikipedia": "https://www.wikipedia.org",
+    "spotify": "https://open.spotify.com",
+    "netflix": "https://www.netflix.com",
+    "x": "https://x.com",
+    "twitter": "https://x.com",
+    "chatgpt": "https://chatgpt.com",
+    "gemini": "https://gemini.google.com",
+    "claude": "https://claude.ai",
+    "twitch": "https://www.twitch.tv",
+    "duckduckgo": "https://duckduckgo.com",
+}
+
+
+def normalize_target_url(raw: str) -> Optional[str]:
+    """Normalize a website name or domain into a safe http/https URL."""
+    cleaned = raw.strip().strip("\"'")
+    if not cleaned:
+        return None
+
+    lowered = cleaned.lower()
+    if lowered in _SITE_SHORTCUTS:
+        return _SITE_SHORTCUTS[lowered]
+
+    if "://" in cleaned:
+        parsed = urlparse(cleaned)
+        if parsed.scheme.lower() in {"http", "https"} and parsed.netloc:
+            return cleaned
+        return None
+
+    # Reject dangerous inline schemes like javascript:alert(1) or file:/etc/passwd
+    if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", cleaned):
+        return None
+
+    if " " not in cleaned and "." in cleaned:
+        candidate = f"https://{cleaned}"
+        parsed = urlparse(candidate)
+        if parsed.netloc:
+            return candidate
+    return None
+
+
+def _handle_open_url(args: Dict[str, Any], dry_run: bool) -> Dict[str, Any]:
+    raw_url = str(args.get("url", "")).strip()
+    target = normalize_target_url(raw_url)
+    if target is None:
+        return {
+            "url": raw_url,
+            "executed": False,
+            "error": f"Invalid or unsupported URL '{raw_url}'.",
+        }
+
+    browser_bin = next(
+        (cand for cand in ("chromium", "chromium-browser", "google-chrome", "firefox-esr", "firefox", "xdg-open") if shutil.which(cand) is not None),
+        "chromium",
+    )
+    if dry_run:
+        return {
+            "url": target,
+            "browser": browser_bin,
+            "executed": False,
+            "dry_run": True,
+            "command": [browser_bin, target],
+        }
+    result = _launch_detached([browser_bin, target], dry_run=False)
+    return {"url": target, "browser": browser_bin, **result}
+
+
+def _handle_read_file_preview(args: Dict[str, Any], dry_run: bool) -> Dict[str, Any]:
+    raw_path = str(args.get("path", "")).strip()
+    if not raw_path:
+        return {"executed": False, "error": "path is required"}
+    if dry_run:
+        return {"path": raw_path, "content": "[dry-run file preview]", "truncated": False, "dry_run": True}
+
+    home = Path.home().resolve()
+    expanded = Path(raw_path).expanduser()
+    candidate = expanded if expanded.is_absolute() else (home / expanded)
+    try:
+        resolved = candidate.resolve(strict=True)
+    except OSError:
+        return {"path": raw_path, "executed": False, "error": f"File not found: '{raw_path}'."}
+
+    if resolved != home and home not in resolved.parents:
+        return {"path": raw_path, "executed": False, "error": "Access denied outside home directory."}
+    if not resolved.is_file():
+        return {"path": str(resolved), "executed": False, "error": "Target is not a regular file."}
+
+    try:
+        raw_bytes = resolved.read_bytes()
+    except OSError as exc:
+        return {"path": str(resolved), "executed": False, "error": str(exc)}
+
+    limit = 8192
+    truncated = len(raw_bytes) > limit
+    snippet = raw_bytes[:limit].decode("utf-8", errors="replace")
+    return {
+        "path": str(resolved),
+        "content": snippet,
+        "truncated": truncated,
+        "executed": True,
+    }
+
+
 def _handle_install_package(args: Dict[str, Any], dry_run: bool) -> Dict[str, Any]:
     pkg = str(args.get("package_name", "")).strip()
     source = str(args.get("source", "")).strip().lower()
@@ -941,14 +1054,30 @@ def _handle_install_package(args: Dict[str, Any], dry_run: bool) -> Dict[str, An
         }
 
     if source == "flatpak":
-        cmd = ["flatpak", "install", "-y", "--noninteractive", "flathub", pkg]
-    else:
-        if shutil.which("sudo") is not None:
-            cmd = ["sudo", "-n", "apt-get", "install", "-y", pkg]
-        else:
-            cmd = ["pkexec", "apt-get", "install", "-y", pkg]
+        # Install into user scope so non-root desktop sessions never hit Polkit auth failures.
+        _run_command(
+            [
+                "flatpak",
+                "remote-add",
+                "--user",
+                "--if-not-exists",
+                "flathub",
+                "https://dl.flathub.org/repo/flathub.flatpakrepo",
+            ],
+            dry_run=False,
+            timeout=30,
+        )
+        cmd = ["flatpak", "install", "--user", "-y", "--noninteractive", "flathub", pkg]
+        result = _run_command(cmd, dry_run=False, timeout=600)
+        return {"package_name": pkg, "source": source, **result}
 
-    result = _run_command(cmd, dry_run=False, timeout=180)
+    if shutil.which("sudo") is not None:
+        _run_command(["sudo", "-n", "apt-get", "update", "-qq"], dry_run=False, timeout=60)
+        cmd = ["sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", pkg]
+    else:
+        cmd = ["pkexec", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", pkg]
+
+    result = _run_command(cmd, dry_run=False, timeout=300)
     return {"package_name": pkg, "source": source, **result}
 
 
@@ -1028,6 +1157,16 @@ def summarize_tool_results(tool_results: List[Dict[str, Any]]) -> str:
                 )
             else:
                 parts.append(f"Installed {output.get('package_name')} ({output.get('source')}).")
+        elif tool == "open_url":
+            if failed_live:
+                parts.append(f"Couldn't open {output.get('url')}: {output.get('error') or 'launch failed'}.")
+            else:
+                parts.append(f"Opened {output.get('url')} in {output.get('browser', 'browser')}.")
+        elif tool == "read_file_preview":
+            if failed_live:
+                parts.append(f"Couldn't read {output.get('path')}: {output.get('error') or 'read failed'}.")
+            else:
+                parts.append(f"Read preview of {output.get('path')}.")
         else:
             parts.append(f"Completed {tool}.")
     return " ".join(parts)
@@ -1246,6 +1385,40 @@ def build_default_registry() -> ToolRegistry:
                     "additionalProperties": False,
                 },
                 handler=_handle_list_apps,
+            ),
+            ToolDefinition(
+                name="open_url",
+                description=(
+                    "Open a website or URL in the default web browser. "
+                    "Accepts full URLs (https://...) or common site names like 'youtube', 'github', 'google', 'gmail', 'reddit'."
+                ),
+                risk_level=RiskLevel.SAFE_WRITE,
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "url": {
+                            "type": "string",
+                            "description": "Website name (e.g. 'youtube') or URL (e.g. 'https://youtube.com').",
+                        }
+                    },
+                    "required": ["url"],
+                    "additionalProperties": False,
+                },
+                handler=_handle_open_url,
+            ),
+            ToolDefinition(
+                name="read_file_preview",
+                description="Read up to 8 KB of a text file inside the user's home directory.",
+                risk_level=RiskLevel.READ,
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string", "description": "Path to file inside home directory."}
+                    },
+                    "required": ["path"],
+                    "additionalProperties": False,
+                },
+                handler=_handle_read_file_preview,
             ),
         ]
     )

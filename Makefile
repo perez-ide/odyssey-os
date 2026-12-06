@@ -1,7 +1,7 @@
 PYTHON ?= python3
 DIST_DIR := dist
 BUILD_DIR := build
-MODEL_PATH ?= models/Qwen3-1.7B-Q4_K_M.gguf
+MODEL_PATH ?= $(if $(wildcard models/Qwen3-4B-Q4_K_M.gguf),models/Qwen3-4B-Q4_K_M.gguf,models/Qwen3-1.7B-Q4_K_M.gguf)
 
 .PHONY: test daemon-dev daemon-live llama-dev llama-dev-vm smoke-live eval-live vm-build vm-install vm-run vm-live-iso mac-app mac-app-portable deb iso clean
 
@@ -12,10 +12,10 @@ daemon-dev:
 	PYTHONPATH=ai-daemon $(PYTHON) -m odyssey_daemon.server --dry-run --port 11435
 
 llama-dev:
-	llama-server --model $(MODEL_PATH) --host 127.0.0.1 --port 8080 --ctx-size 4096 --jinja
+	llama-server --model $(MODEL_PATH) --host 127.0.0.1 --port 8080 --ctx-size 8192 --jinja
 
 llama-dev-vm:
-	llama-server --model $(MODEL_PATH) --host 0.0.0.0 --port 8080 --ctx-size 4096 --jinja
+	llama-server --model $(MODEL_PATH) --host 0.0.0.0 --port 8080 --ctx-size 8192 --jinja
 
 daemon-live:
 	ODYSSEY_AUDIT_LOG=./build/audit.jsonl PYTHONPATH=ai-daemon $(PYTHON) -m odyssey_daemon.server --port 11435

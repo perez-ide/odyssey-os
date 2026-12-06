@@ -90,25 +90,25 @@ def build_models_for_tier(tier: HardwareTier) -> tuple[ModelSpec, Optional[Model
 
     if tier == HardwareTier.STANDARD:
         fast = ModelSpec(
-            name="Qwen3-1.7B",
-            filename="Qwen3-1.7B-Q4_K_M.gguf",
-            ram_gb_estimate=1.2,
+            name="Qwen3-4B",
+            filename="Qwen3-4B-Q4_K_M.gguf",
+            ram_gb_estimate=2.5,
             enable_thinking=False,
             idle_unload_seconds=None,
         )
         heavy = ModelSpec(
             name="Qwen3-4B",
             filename="Qwen3-4B-Q4_K_M.gguf",
-            ram_gb_estimate=2.7,
+            ram_gb_estimate=2.5,
             enable_thinking=True,
-            idle_unload_seconds=120,
+            idle_unload_seconds=None,
         )
         return fast, heavy
 
     fast = ModelSpec(
-        name="Qwen3-1.7B",
-        filename="Qwen3-1.7B-Q4_K_M.gguf",
-        ram_gb_estimate=1.2,
+        name="Qwen3-4B",
+        filename="Qwen3-4B-Q4_K_M.gguf",
+        ram_gb_estimate=2.5,
         enable_thinking=False,
         idle_unload_seconds=None,
     )
