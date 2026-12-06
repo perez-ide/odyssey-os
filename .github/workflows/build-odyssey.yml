@@ -66,3 +66,23 @@ jobs:
         with:
           name: odyssey-os-amd64-iso
           path: dist/odyssey-os-*.iso
+
+  build-macos-intel:
+    if: github.event_name == 'workflow_dispatch'
+    needs: test-and-package
+    runs-on: macos-15-intel
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install llama.cpp (x86_64)
+        run: brew install llama.cpp
+
+      - name: Build Odyssey OS Intel Mac app bundle
+        run: ./desktop/vm-macos/build-macos-app.sh --portable --arch x86_64 --allow-no-disk
+
+      - name: Upload Intel macOS app artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: odyssey-os-macos-x86_64
+          path: dist/Odyssey-OS-macOS-x86_64.zip

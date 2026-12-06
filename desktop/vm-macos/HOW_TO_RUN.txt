@@ -5,15 +5,18 @@ Welcome to Odyssey OS (Debian 13 + Cutefish 1.0 Wayland + Local AI).
 
 1. REQUIREMENTS
 ---------------
-- Apple Silicon Mac (M1 / M2 / M3 / M4) running macOS 14 (Sonoma) or newer
+- Apple Silicon Mac (M1 / M2 / M3 / M4) or Intel Mac (x86_64) running macOS 14 (Sonoma) or newer
 - ~5 GB free disk space (for extracted Linux VM disk + local AI model)
-- Zero extra dependencies required: llama-server and Metal/CPU plugins are
+- Zero extra dependencies required: llama-server and GGML plugins are
   already bundled inside "Odyssey OS.app".
+- Guest VM disk note: Apple Silicon Macs run an arm64 Linux VM disk, while
+  Intel Macs require an x86_64 (amd64) Linux VM disk image
+  (odyssey-cutefish.img).
 
 
 2. INSTALL & FIRST LAUNCH
 -------------------------
-1. Unzip Odyssey-OS-macOS-arm64.zip.
+1. Unzip Odyssey-OS-macOS-arm64.zip (Apple Silicon) or Odyssey-OS-macOS-x86_64.zip (Intel Mac).
 2. Drag "Odyssey OS.app" into your /Applications folder.
 3. Because the app is ad-hoc signed rather than Apple Developer notarized,
    macOS Gatekeeper may block the first internet-downloaded launch. Allow it
@@ -37,8 +40,9 @@ Odyssey OS automatically scales VM memory & CPU cores to match your Mac:
 - 24 GB Mac     -> 6.0 GiB VM RAM, 4–6 CPUs
 - 32 GB+ Mac    -> 8.0 GiB VM RAM, 4–8 CPUs
 
-Note: llama-server runs natively on macOS using Apple Silicon Metal GPU, so
-AI inference is NOT constrained by the VM's RAM allocation.
+Note: llama-server runs natively on macOS (Metal GPU on Apple Silicon,
+CPU/GPU on Intel Macs), so AI inference is NOT constrained by the VM's RAM
+allocation.
 
 Optional overrides (if launching from Terminal):
   ODYSSEY_VM_RAM_MB=4096 ODYSSEY_VM_CPUS=4 open "/Applications/Odyssey OS.app"

@@ -1,14 +1,47 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Package Odyssey OS (Cutefish 1.0 VM + auto-managed local llama-server) into an Apple Silicon .app bundle.
+# Package Odyssey OS (Cutefish 1.0 VM + auto-managed local llama-server) into a macOS .app bundle.
 # Default: thin build/Odyssey OS.app (~272 KB) pointing at this repository.
-# --portable: self-contained build/portable/Odyssey OS.app + dist/Odyssey-OS-macOS-arm64.zip
+# --portable: self-contained build/portable/Odyssey OS.app + dist/Odyssey-OS-macOS-<arch>.zip
 #             with bundled llama-server, dylibs, GGML Metal/CPU plugins, and compressed VM disk.
+# --arch arm64|x86_64: target architecture (default: host uname -m).
+# --allow-no-disk: allow --portable builds when no VM disk image is present (CI packaging).
+
+export PATH="/opt/homebrew/bin:/usr/local/bin:${PATH}"
 
 PORTABLE=0
-if [[ "${1:-}" == "--portable" ]]; then
-    PORTABLE=1
+TARGET_ARCH="$(uname -m)"
+ALLOW_NO_DISK=0
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --portable)
+            PORTABLE=1
+            shift
+            ;;
+        --arch)
+            if [[ $# -lt 2 ]]; then
+                echo "[odyssey-app] Error: --arch requires arm64 or x86_64." >&2
+                exit 1
+            fi
+            TARGET_ARCH="$2"
+            shift 2
+            ;;
+        --allow-no-disk)
+            ALLOW_NO_DISK=1
+            shift
+            ;;
+        *)
+            echo "[odyssey-app] Error: Unknown option: $1" >&2
+            exit 1
+            ;;
+    esac
+done
+
+if [[ "${TARGET_ARCH}" != "arm64" && "${TARGET_ARCH}" != "x86_64" ]]; then
+    echo "[odyssey-app] Error: Unsupported --arch '${TARGET_ARCH}' (expected arm64 or x86_64)." >&2
+    exit 1
 fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -28,9 +61,9 @@ FRAMEWORKS_DIR="${CONTENTS_DIR}/Frameworks"
 PLUGINS_DIR="${CONTENTS_DIR}/PlugIns/ggml"
 RESOURCES_DIR="${CONTENTS_DIR}/Resources"
 
-echo "[odyssey-app] Compiling OdysseyVM (portable=${PORTABLE})..."
+echo "[odyssey-app] Compiling OdysseyVM (arch=${TARGET_ARCH}, portable=${PORTABLE})..."
 mkdir -p "${BUILD_DIR}"
-swiftc -O "${SCRIPT_DIR}/OdysseyVM.swift" -o "${BUILD_DIR}/odyssey-vm"
+swiftc -O -target "${TARGET_ARCH}-apple-macosx14.0" "${SCRIPT_DIR}/OdysseyVM.swift" -o "${BUILD_DIR}/odyssey-vm"
 codesign -s - --entitlements "${SCRIPT_DIR}/entitlements.plist" --force "${BUILD_DIR}/odyssey-vm"
 
 rm -rf "${APP_DIR}"
@@ -210,9 +243,14 @@ if [[ -z "${LLAMA_SRC}" ]]; then
     echo "[odyssey-app] Error: llama-server not found on host to bundle." >&2
     exit 1
 fi
-if [[ ! -f "${BUILD_DIR}/odyssey-cutefish.img" ]]; then
-    echo "[odyssey-app] Error: Missing ${BUILD_DIR}/odyssey-cutefish.img." >&2
-    exit 1
+DISK_IMG="${ODYSSEY_DISK_IMG:-${BUILD_DIR}/odyssey-cutefish.img}"
+if [[ ! -f "${DISK_IMG}" ]]; then
+    if [[ "${ALLOW_NO_DISK}" -eq 1 ]]; then
+        echo "[odyssey-app] Warning: ${DISK_IMG} not found; continuing without VM disk (--allow-no-disk)."
+    else
+        echo "[odyssey-app] Error: Missing ${DISK_IMG}." >&2
+        exit 1
+    fi
 fi
 
 mkdir -p "${FRAMEWORKS_DIR}" "${PLUGINS_DIR}"
@@ -220,7 +258,7 @@ cp "$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "${LLAMA_
 chmod 755 "${MACOS_DIR}/llama-server"
 
 echo "[odyssey-app] Bundling llama-server dylibs and GGML plugins..."
-python3 - "${MACOS_DIR}/llama-server" "${FRAMEWORKS_DIR}" "${PLUGINS_DIR}" <<'PY'
+python3 - "${MACOS_DIR}/llama-server" "${FRAMEWORKS_DIR}" "${PLUGINS_DIR}" "${TARGET_ARCH}" <<'PY'
 from __future__ import annotations
 
 import glob
@@ -233,23 +271,38 @@ from pathlib import Path
 llama_bin = Path(sys.argv[1])
 frameworks_dir = Path(sys.argv[2])
 plugins_dir = Path(sys.argv[3])
+target_arch = sys.argv[4]
 
-search_dirs = [
-    Path("/opt/homebrew/opt/llama.cpp/lib"),
-    Path("/opt/homebrew/opt/ggml/lib"),
-    Path("/opt/homebrew/opt/openssl@4/lib"),
-    Path("/opt/homebrew/opt/libomp/lib"),
-    Path("/opt/homebrew/lib"),
-]
+prefixes = (
+    ["/usr/local", "/opt/homebrew"]
+    if target_arch == "x86_64"
+    else ["/opt/homebrew", "/usr/local"]
+)
+
+search_dirs: list[Path] = []
+for prefix in prefixes:
+    search_dirs.extend([
+        Path(f"{prefix}/opt/llama.cpp/lib"),
+        Path(f"{prefix}/opt/ggml/lib"),
+        Path(f"{prefix}/opt/openssl@4/lib"),
+        Path(f"{prefix}/opt/openssl@3/lib"),
+        Path(f"{prefix}/opt/libomp/lib"),
+        Path(f"{prefix}/lib"),
+    ])
 
 # Copy GGML backend plugins (.so) into PlugIns/ggml
 plugin_files: list[Path] = []
-for ggml_libexec in sorted(glob.glob("/opt/homebrew/Cellar/ggml/*/libexec/*.so")):
-    src = Path(ggml_libexec)
-    dst = plugins_dir / src.name
-    shutil.copy2(src.resolve(), dst)
-    dst.chmod(0o755)
-    plugin_files.append(dst)
+seen_plugin_names: set[str] = set()
+for prefix in prefixes:
+    for ggml_libexec in sorted(glob.glob(f"{prefix}/Cellar/ggml/*/libexec/*.so")):
+        src = Path(ggml_libexec)
+        if src.name in seen_plugin_names:
+            continue
+        seen_plugin_names.add(src.name)
+        dst = plugins_dir / src.name
+        shutil.copy2(src.resolve(), dst)
+        dst.chmod(0o755)
+        plugin_files.append(dst)
 
 
 def otool_deps(target: Path) -> list[str]:
@@ -334,8 +387,8 @@ for target in [*copied.values(), *plugin_files, llama_bin]:
 PY
 
 # Verify bundled llama-server has no external Homebrew paths and runs cleanly
-if otool -L "${MACOS_DIR}/llama-server" | grep -q "/opt/homebrew"; then
-    echo "[odyssey-app] Error: llama-server still references /opt/homebrew!" >&2
+if otool -L "${MACOS_DIR}/llama-server" | grep -qE "(/opt/homebrew|/usr/local)"; then
+    echo "[odyssey-app] Error: llama-server still references external Homebrew paths!" >&2
     exit 1
 fi
 GGML_BACKEND_PATH="${PLUGINS_DIR}" "${MACOS_DIR}/llama-server" --version >/dev/null
@@ -356,8 +409,10 @@ if [[ -f "${BUILD_DIR}/cutefish-efi-vars.fd" ]]; then
     cp "${BUILD_DIR}/cutefish-efi-vars.fd" "${DATA_DIR}/build/cutefish-efi-vars.fd"
 fi
 
-echo "[odyssey-app] Compressing VM disk image (this may take a minute)..."
-COPYFILE_DISABLE=1 tar -C "${BUILD_DIR}" -czf "${DATA_DIR}/build/odyssey-cutefish.img.tar.gz" odyssey-cutefish.img
+if [[ -f "${DISK_IMG}" ]]; then
+    echo "[odyssey-app] Compressing VM disk image (this may take a minute)..."
+    COPYFILE_DISABLE=1 tar -C "$(dirname "${DISK_IMG}")" -czf "${DATA_DIR}/build/odyssey-cutefish.img.tar.gz" "$(basename "${DISK_IMG}")"
+fi
 
 cat > "${MACOS_DIR}/OdysseyOS" <<'EOF'
 #!/usr/bin/env bash
@@ -371,14 +426,19 @@ USER_DATA="${ODYSSEY_DATA_DIR:-${HOME}/Library/Application Support/OdysseyOS}"
 mkdir -p "${USER_DATA}/build" "${USER_DATA}/models"
 
 if [[ ! -f "${USER_DATA}/build/odyssey-cutefish.img" ]]; then
-    osascript -e 'display notification "Preparing Odyssey OS disk image for first launch (about 15 seconds)..." with title "Odyssey OS"' >/dev/null 2>&1 || true
-    cp -R "${RESOURCES_DATA}/ai-daemon" "${USER_DATA}/ai-daemon"
-    cp -R "${RESOURCES_DATA}/ui" "${USER_DATA}/ui"
-    cp -R "${RESOURCES_DATA}/desktop" "${USER_DATA}/desktop"
-    if [[ -f "${RESOURCES_DATA}/build/cutefish-efi-vars.fd" ]]; then
-        cp "${RESOURCES_DATA}/build/cutefish-efi-vars.fd" "${USER_DATA}/build/cutefish-efi-vars.fd"
+    if [[ -f "${RESOURCES_DATA}/build/odyssey-cutefish.img.tar.gz" ]]; then
+        osascript -e 'display notification "Preparing Odyssey OS disk image for first launch (about 15 seconds)..." with title "Odyssey OS"' >/dev/null 2>&1 || true
+        cp -R "${RESOURCES_DATA}/ai-daemon" "${USER_DATA}/ai-daemon"
+        cp -R "${RESOURCES_DATA}/ui" "${USER_DATA}/ui"
+        cp -R "${RESOURCES_DATA}/desktop" "${USER_DATA}/desktop"
+        if [[ -f "${RESOURCES_DATA}/build/cutefish-efi-vars.fd" ]]; then
+            cp "${RESOURCES_DATA}/build/cutefish-efi-vars.fd" "${USER_DATA}/build/cutefish-efi-vars.fd"
+        fi
+        tar -xzf "${RESOURCES_DATA}/build/odyssey-cutefish.img.tar.gz" -C "${USER_DATA}/build"
+    else
+        osascript -e 'display dialog "No VM disk image is bundled in this build.\nPlace an odyssey-cutefish.img for your Mac architecture in ~/Library/Application Support/OdysseyOS/build/ before launching." buttons {"OK"} with icon caution with title "Odyssey OS"' >/dev/null 2>&1 || true
+        exit 1
     fi
-    tar -xzf "${RESOURCES_DATA}/build/odyssey-cutefish.img.tar.gz" -C "${USER_DATA}/build"
 fi
 
 LLAMA_BIN="${SCRIPT_DIR}/llama-server"
@@ -430,7 +490,7 @@ chmod +x "${MACOS_DIR}/OdysseyOS"
 cp "${SCRIPT_DIR}/HOW_TO_RUN.txt" "${BUILD_DIR}/portable/HOW_TO_RUN.txt"
 
 mkdir -p "${DIST_DIR}"
-ZIP_PATH="${DIST_DIR}/Odyssey-OS-macOS-arm64.zip"
+ZIP_PATH="${DIST_DIR}/Odyssey-OS-macOS-${TARGET_ARCH}.zip"
 rm -f "${ZIP_PATH}"
 echo "[odyssey-app] Creating ${ZIP_PATH}..."
 (cd "${BUILD_DIR}/portable" && zip -0 -r -y "${ZIP_PATH}" "Odyssey OS.app" "HOW_TO_RUN.txt" >/dev/null)

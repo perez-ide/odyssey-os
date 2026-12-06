@@ -108,8 +108,10 @@ The First-Boot Setup Wizard (`GET /setup/hardware`) keeps the ISO slim (~2.3–2
 make test        # Run all ai-daemon unit tests (zero external deps)
 make daemon-dev  # Start local odyssey-daemon in dry-run dev mode (port 11435)
 make llama-dev   # Start local llama-server on 127.0.0.1:8080
-make mac-app           # Build thin local build/Odyssey OS.app (Apple Silicon)
-make mac-app-portable  # Build self-contained dist/Odyssey-OS-macOS-arm64.zip with bundled llama-server
+make mac-app                # Build thin local build/Odyssey OS.app (host arch)
+make mac-app-portable       # Build self-contained dist/Odyssey-OS-macOS-<arch>.zip with bundled llama-server
+make mac-app-intel          # Cross-compile thin local build/Odyssey OS.app for Intel Mac (x86_64)
+make mac-app-intel-portable # Build self-contained dist/Odyssey-OS-macOS-x86_64.zip (run on Intel Mac / CI)
 make deb               # Build .deb packages into dist/ using nfpm
 make iso         # Build Debian 13 + Cutefish 1.0 amd64 Live+Installer ISO (Linux)
 make clean       # Clean build/, dist/, and live-build-work/
@@ -117,9 +119,11 @@ make clean       # Clean build/, dist/, and live-build-work/
 
 ---
 
-## Running `Odyssey OS.app` on macOS (Apple Silicon)
+## Running `Odyssey OS.app` on macOS (Apple Silicon & Intel)
 
-Pre-built portable macOS releases (`Odyssey-OS-macOS-arm64.zip`) and Debian `.deb` packages are published on **[GitHub Releases](https://github.com/perez-ide/odyssey-os/releases/latest)**. See also [`desktop/vm-macos/HOW_TO_RUN.txt`](desktop/vm-macos/HOW_TO_RUN.txt) (included right next to `Odyssey OS.app` inside portable zip downloads).
+Pre-built portable macOS releases (`Odyssey-OS-macOS-arm64.zip`) and Debian `.deb` packages are published on **[GitHub Releases](https://github.com/perez-ide/odyssey-os/releases/latest)**. Intel Mac (`x86_64`) bundles can also be built via `make mac-app-intel` / `make mac-app-intel-portable` or the GitHub Actions `build-macos-intel` workflow (`workflow_dispatch` on `macos-15-intel`). See also [`desktop/vm-macos/HOW_TO_RUN.txt`](desktop/vm-macos/HOW_TO_RUN.txt) (included right next to `Odyssey OS.app` inside portable zip downloads).
+
+> **Intel Mac (`x86_64`) guest disk note:** `Virtualization.framework` boots same-architecture Linux guests—Apple Silicon Macs boot the `arm64` disk image, while Intel Macs require an `x86_64` (`amd64`) `odyssey-cutefish.img` disk (you can point portable packaging at a custom disk via `ODYSSEY_DISK_IMG=/path/to/amd64-odyssey-cutefish.img`, or pass `--allow-no-disk` in CI to produce a diskless `Odyssey-OS-macOS-x86_64.zip`).
 
 ### Option 1 — Portable App Bundle (Zero Dependencies / No Homebrew Needed)
 1. Download **`Odyssey-OS-macOS-arm64.zip`** from the [latest GitHub Release](https://github.com/perez-ide/odyssey-os/releases/latest) and unzip it.
@@ -137,8 +141,10 @@ Pre-built portable macOS releases (`Odyssey-OS-macOS-arm64.zip`) and Debian `.de
 ```bash
 git clone https://github.com/perez-ide/odyssey-os.git
 cd odyssey-os
-make mac-app           # thin local build/Odyssey OS.app pointing to this repo
-make mac-app-portable  # self-contained zip in dist/Odyssey-OS-macOS-arm64.zip (+ HOW_TO_RUN.txt)
+make mac-app                # thin local build/Odyssey OS.app pointing to this repo
+make mac-app-portable       # self-contained zip in dist/Odyssey-OS-macOS-<arch>.zip (+ HOW_TO_RUN.txt)
+make mac-app-intel          # thin build/Odyssey OS.app compiled for Intel Mac (x86_64)
+make mac-app-intel-portable # self-contained dist/Odyssey-OS-macOS-x86_64.zip (built on Intel Mac / CI)
 ```
 
 ### Automatic VM Resource Scaling
