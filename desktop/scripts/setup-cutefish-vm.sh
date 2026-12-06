@@ -166,6 +166,13 @@ chmod 0755 \
     "${REPO_ROOT}/desktop/scripts/odyssey-waydroid-setup.sh" \
     "${REPO_ROOT}/desktop/scripts/odyssey-hotkey.py"
 
+# Build Cutefish Liquid Glass Wayland preload shim for Odyssey Summon (best-effort)
+if command -v gcc >/dev/null 2>&1 && [[ -f "${REPO_ROOT}/ui/summon-overlay/odyssey-glass-preload.c" ]]; then
+    install -d -m 0755 /usr/local/lib
+    gcc -shared -fPIC -O2 -o /usr/local/lib/libodyssey-glass.so \
+        "${REPO_ROOT}/ui/summon-overlay/odyssey-glass-preload.c" -Wl,--no-as-needed -l:libwayland-client.so.0 -ldl || true
+fi
+
 # Install Odyssey .desktop applications
 install -d -m 0755 /usr/share/applications
 cat > /usr/share/applications/odyssey-summon.desktop <<EOF

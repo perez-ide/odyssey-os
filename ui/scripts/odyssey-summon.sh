@@ -10,4 +10,8 @@ if pkill -f "[q]ml.*ui/summon-overlay/Main.qml" 2>/dev/null; then
     exit 0
 fi
 
+if [[ -f /usr/local/lib/libodyssey-glass.so ]]; then
+    export LD_PRELOAD="/usr/local/lib/libodyssey-glass.so${LD_PRELOAD:+:${LD_PRELOAD}}"
+fi
+
 exec "${SCRIPT_DIR}/odyssey-qml.sh" "${QML_FILE}"
