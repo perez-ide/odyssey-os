@@ -1,0 +1,22 @@
+name: "odyssey-daemon"
+arch: "amd64"
+platform: "linux"
+version: "0.2.0"
+section: "utils"
+priority: "optional"
+maintainer: "Odyssey OS <dev@odysseyos.local>"
+description: |
+  Odyssey OS local AI agent daemon and systemd units.
+depends:
+  - python3 (>= 3.9)
+contents:
+  - src: ./ai-daemon/odyssey_daemon
+    dst: /usr/lib/python3/dist-packages/odyssey_daemon
+  - src: ./ai-daemon/systemd/odyssey-llama.service
+    dst: /lib/systemd/system/odyssey-llama.service
+  - src: ./ai-daemon/systemd/odyssey-daemon.service
+    dst: /usr/lib/systemd/user/odyssey-daemon.service
+  - dst: /var/lib/odyssey/models
+    type: dir
+  - dst: /var/log/odyssey
+    type: dir

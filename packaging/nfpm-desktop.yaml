@@ -1,0 +1,63 @@
+name: "odyssey-desktop"
+arch: "all"
+platform: "linux"
+version: "0.2.0"
+section: "metapackages"
+priority: "optional"
+maintainer: "Odyssey OS <dev@odysseyos.local>"
+description: |
+  Odyssey OS Cutefish 1.0 (Debian 13 trixie Wayland) desktop defaults, hardware-tier detector, and Wine integration.
+depends:
+  - cutefish-desktop
+  - cutefish-computer-use
+  - xwayland
+  - xdg-user-dirs
+  - wl-clipboard
+  - flatpak
+  - systemd-zram-generator
+  - brightnessctl
+  - fonts-inter
+  - fonts-noto-core
+  - fonts-noto-mono
+  - fonts-noto-color-emoji
+  - plymouth
+  - plymouth-themes
+  - tesseract-ocr
+  - epiphany-browser
+contents:
+  - src: ./desktop/scripts/first-boot-detect.sh
+    dst: /usr/libexec/odyssey/first-boot-detect.sh
+    file_info:
+      mode: 0755
+  - src: ./desktop/scripts/odyssey-hotkey.py
+    dst: /usr/libexec/odyssey/odyssey-hotkey.py
+    file_info:
+      mode: 0755
+  - src: ./desktop/scripts/odyssey-wine-launch.sh
+    dst: /usr/libexec/odyssey/odyssey-wine-launch.sh
+    file_info:
+      mode: 0755
+  - src: ./desktop/scripts/odyssey-waydroid-setup.sh
+    dst: /usr/libexec/odyssey/odyssey-waydroid-setup.sh
+    file_info:
+      mode: 0755
+  - src: ./desktop/applications/odyssey-wine.desktop
+    dst: /usr/share/applications/odyssey-wine.desktop
+    file_info:
+      mode: 0644
+  - src: ./desktop/applications/odyssey-android.desktop
+    dst: /usr/share/applications/odyssey-android.desktop
+    file_info:
+      mode: 0644
+  - src: ./desktop/applications/odyssey-daemon-env.desktop
+    dst: /etc/xdg/autostart/odyssey-daemon-env.desktop
+    file_info:
+      mode: 0644
+  - src: ./desktop/applications/odyssey-setup.desktop
+    dst: /etc/xdg/autostart/odyssey-setup.desktop
+    file_info:
+      mode: 0644
+  - src: ./desktop/plymouth/odyssey
+    dst: /usr/share/plymouth/themes/odyssey
+  - src: ./desktop/icons
+    dst: /usr/share/icons/hicolor/scalable/apps

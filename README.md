@@ -1,0 +1,127 @@
+<p align="center">
+  <img src="desktop/icons/odyssey-wordmark.png" alt="Odyssey OS" width="420" />
+</p>
+
+# Odyssey OS
+
+**Odyssey OS** is a user-friendly, local-AI-first Linux desktop operating system built on **Debian 13 (`trixie`)** and the official **Cutefish 1.0** Wayland desktop (`C++20 / Skia / Wayland`), paired with a zero-dependency local AI daemon powered by `llama.cpp` (`llama-server --jinja`) and native Qt 6 QML surfaces.
+
+Odyssey is designed to make Linux immediately approachable—combining Cutefish's clean macOS-inspired Light & Dark desktop aesthetics, a **Liquid Glass Spotlight** command capsule, optional **100% local Screen Vision / OCR**, a **curated Software Center** with one-click APT/Flathub installs, a lightweight WebKit browser (**GNOME Web / Epiphany**), **Wine/Bottles** (`.exe` / `.msi`), **Waydroid** (Android apps), and even a double-clickable **native macOS `.app` VM runner** for Apple Silicon.
+
+---
+
+## Key Features
+
+### 1. Cutefish 1.0 Desktop & OOBE First-Boot Experience
+- **Official Cutefish 1.0 Wayland Session:** Top global menu bar, Control Center, Notification Center, bottom magnifying dock, and synchronized Light (`#F5F6FA`) / Dark (`#1C1C1D`) appearance with 7 accent colors via `org.cutefish.Services`.
+- **Custom Plymouth Boot Splash:** Minimal Cutefish Light boot/shutdown splash displaying the centered `ODYSSEY` wordmark ([`desktop/plymouth/odyssey/`](desktop/plymouth/odyssey/)).
+- **4-Step First-Boot Setup Wizard ([`ui/setup-wizard/Main.qml`](ui/setup-wizard/Main.qml)):**
+  1. **Welcome:** Introduces Odyssey OS.
+  2. **Appearance:** Interactive Light/Dark mode cards and live 7-swatch Cutefish accent color picker (`POST /appearance/theme`).
+  3. **Hardware-Aware Local AI Setup:** Scans system RAM, CPU cores, GPU, and free disk space (`GET /setup/hardware`), recommends the matching local GGUF model combo, and downloads it with resume support (`POST /setup/download`) — or lets you **Skip for now** if offline.
+  4. **Ready to Go:** Quick-start overview of keyboard shortcuts, Screen Vision, and the Software Center.
+
+### 2. Local AI Surfaces (Qt 6 QML)
+- **Odyssey Summon (`Meta+Space`, [`ui/summon-overlay/Main.qml`](ui/summon-overlay/Main.qml)):** A translucent Liquid Glass Spotlight capsule centered on screen. Ask questions, open/close apps, toggle dark mode, adjust brightness, or toggle **Screen** context directly.
+- **Odyssey Assistant ([`ui/chat-window/Main.qml`](ui/chat-window/Main.qml)):** Clean Cutefish-styled chat window with persistent conversation history, Fast/Heavy tier switch, **Screen** awareness toggle (with an explicit active capture privacy banner), confirmation banners, and an **Odyssey → About** menu bar dialog.
+- **Instant Text Rewrite (`Meta+Shift+R`, [`ui/scripts/odyssey-rewrite-hotkey.sh`](ui/scripts/odyssey-rewrite-hotkey.sh)):** Safely wraps copied clipboard text inside `<untrusted_data>` delimiters to rewrite or polish it cleanly.
+
+### 3. Screen Awareness (Local Vision + OCR Fallback)
+- Uses Cutefish 1.0's native Wayland screen capture (`cutefish-screenshot` / `org.cutefish.Screenshot`) strictly **on demand** when the user enables **Screen** (`include_screen: true`).
+- **8 GB+ RAM:** Sends base64 screenshots directly to a local multimodal VLM (`Qwen2.5-VL-3B` / `7B` with `--mmproj`) over `llama-server`'s `/v1/chat/completions` endpoint.
+- **< 6 GB RAM:** Extracts on-screen text locally via `tesseract-ocr` and wraps it in `<untrusted_data source="screen_ocr">` for `Qwen3-1.7B`.
+- Ephemeral screenshots are deleted immediately after capture in a `finally:` block. Cutefish's `cutefish-computer-use` layer is also pre-installed for future guided UI actions.
+
+### 4. Curated Software Center & Cross-Platform App Support
+- **Odyssey Software Center ([`ui/app-store/Main.qml`](ui/app-store/Main.qml)):**
+  - Categories: **Discover**, **Productivity**, **Creative**, **Media**, **Developer**, **Windows Apps**, and **Android**.
+  - Filter by **All | APT | Flatpak**, check live **Installed** status (`GET /packages/installed`), **Open** installed apps immediately (`POST /apps/open`), or queue **Install** directly through `PermissionGate` (`POST /packages/install` → Approve/Deny banner) without waking the LLM.
+  - **Ask AI** button for natural-language app recommendations.
+- **Lightweight Browser (`epiphany-browser`):** Ships WebKitGTK-powered GNOME Web out of the box—fast, Wayland-native, minimal RAM footprint, Safari-like simplicity (with Firefox/Chromium one click away in the Software Center).
+- **Windows Apps (x86-64 ISOs):** Pre-wires **Wine** + **Winetricks** + **Bottles** and `.exe`/`.msi` MIME launch handling ([`odyssey-wine-launch.sh`](desktop/scripts/odyssey-wine-launch.sh)).
+- **Android Apps (`Waydroid`):** Integrated launcher ([`odyssey-waydroid-setup.sh`](desktop/scripts/odyssey-waydroid-setup.sh)) and Software Center entry for running Android apps natively on Cutefish Wayland.
+
+### 5. Native macOS App Wrapper (`Odyssey OS.app`)
+- Runs Odyssey OS on Apple Silicon Macs without third-party VM apps using macOS's built-in `Virtualization.framework` ([`desktop/vm-macos/OdysseyVM.swift`](desktop/vm-macos/OdysseyVM.swift)).
+- **`make mac-app`** produces `build/Odyssey OS.app` with your custom Odyssey icon, automatically launching Apple Silicon Metal `llama-server` on boot and cleaning it up on quit.
+
+---
+
+## Architecture
+
+```text
++------------------------------------------------------------------------+
+|  Qt 6 Cutefish-Styled UI Layer (ui/)                                   |
+|  Liquid Glass Summon | Assistant | Software Center | Setup Wizard      |
++------------------------------------------------------------------------+
+|  Odyssey Agent Daemon (ai-daemon/, 127.0.0.1:11435, zero-dep Python)   |
+|  Intent -> Whitelisted Tools -> PermissionGate -> Audit Log + Vision   |
++------------------------------------------------------------------------+
+|  OS Integration Layer                                                  |
+|  Cutefish D-Bus | cutefish-screenshot | APT/Flatpak | Wine | Waydroid  |
++------------------------------------------------------------------------+
+|  Local Inference Engine (llama-server --jinja, port 8080)              |
+|  Hardware-tier selected GGUF + optional --mmproj for Screen Vision     |
++------------------------------------------------------------------------+
+|  Base OS: Debian 13 (trixie) + Cutefish 1.0 Wayland + zram + Plymouth  |
++------------------------------------------------------------------------+
+```
+
+---
+
+## Hardware-Aware AI Model Tiers
+
+The First-Boot Setup Wizard (`GET /setup/hardware`) keeps the ISO slim (~2.3–2.6 GB) by downloading the right local model combo for the target machine:
+
+| Tier | System RAM | Model Combo | Screen Mode | Behavior |
+|---|---|---|---|---|
+| `low_ram` | `< 6 GB` | `Qwen3-1.7B-Q4_K_M.gguf` (~1.05 GB) | `tesseract` OCR | `2 GB zram`; on-demand model wake + 60s idle unload |
+| `standard` | `6–14 GB` | `Qwen2.5-VL-3B-Instruct-Q4_K_M` + `mmproj` (~2.6 GB) | Full Multimodal Vision | Fast local chat, tool calls, and Gemini-style screen awareness |
+| `high_ram` | `>= 14 GB` | `Qwen2.5-VL-7B-Instruct-Q4_K_M` + `mmproj` (~5.2 GB) | Hi-Res Multimodal Vision | Sharper reasoning and detailed screen inspection |
+
+---
+
+## Security & Privacy Model
+
+- **Zero Cloud APIs:** All prompts, history, and screen captures stay strictly on `127.0.0.1`.
+- **Risk-Tiered Whitelist ([`permissions.py`](ai-daemon/odyssey_daemon/permissions.py)):** Every tool is classified as `READ`, `SAFE_WRITE`, or `CONFIRM_REQUIRED` (no arbitrary shell tool is ever exposed to the model).
+- **Human Confirmation Gate:** Package installs (`install_package`) and radio toggles (`toggle_wifi`) queue a `confirmation_id` and block execution until approved via `POST /confirm`.
+- **Prompt Injection Defense:** Clipboard text and OCR captures are isolated in escaped `<untrusted_data>` tags.
+- **Audit Trail:** All tool executions and confirmation decisions append structured records to `audit.jsonl`.
+
+---
+
+## Repository Layout
+
+- `ai-daemon/` — Zero-dependency Python 3.9+ stdlib agent daemon (`odyssey_daemon`), `SetupManager`, hardware detection, Cutefish D-Bus/CLI tools, `systemd` units, and `unittest` suite.
+- `ui/` — Qt 6 QML applications (`theme/`, `summon-overlay/`, `chat-window/`, `app-store/`, `setup-wizard/`) and Wayland launch/hotkey scripts.
+- `desktop/` — Cutefish VM provisioning ([`setup-cutefish-vm.sh`](desktop/scripts/setup-cutefish-vm.sh)), Wayland hotkey daemon, Plymouth boot theme (`plymouth/odyssey/`), Wine & Waydroid launchers, `.desktop` files, icons, and macOS `Virtualization.framework` runner (`vm-macos/`).
+- `packaging/` — `nfpm` YAML definitions for `odyssey-daemon`, `odyssey-ui`, and `odyssey-desktop` `.deb` packages.
+- `image/` — Debian 13 (`trixie`) + Cutefish 1.0 `live-build` ISO generator with Calamares graphical installer ([`build-iso.sh`](image/build-iso.sh)).
+- `.github/workflows/` — GitHub Actions CI for unit tests, shell validation, `.deb` packaging, and on-demand `amd64` ISO builds.
+
+---
+
+## Quick Commands
+
+```bash
+make test        # Run all ai-daemon unit tests (zero external deps)
+make daemon-dev  # Start local odyssey-daemon in dry-run dev mode (port 11435)
+make llama-dev   # Start local llama-server on 127.0.0.1:8080
+make mac-app     # Build macOS double-clickable build/Odyssey OS.app (Apple Silicon)
+make deb         # Build .deb packages into dist/ using nfpm
+make iso         # Build Debian 13 + Cutefish 1.0 amd64 Live+Installer ISO (Linux)
+make clean       # Clean build/, dist/, and live-build-work/
+```
+
+---
+
+## Sharing `Odyssey OS.app` on Another Mac
+
+Because macOS `Odyssey OS.app` is a thin native launcher (~272 KB) that points to a persistent Linux disk image and GGUF model weights, another Apple Silicon Mac user can run it in two ways:
+
+1. **Developer / GitHub Build (Recommended):**
+   - Clone this repository on an Apple Silicon Mac (macOS 14+), install `llama.cpp` (`brew install llama.cpp`), place a `.gguf` model in `models/`, run `make vm-install` (or copy a prepared `build/odyssey-cutefish.img` + `build/cutefish-efi-vars.fd`), and run `make mac-app` then drag `build/Odyssey OS.app` to `/Applications`.
+2. **Pre-Built Zip / USB Transfer:**
+   - Because `build/odyssey-cutefish.img` is configured by path inside the `.app` launcher (to avoid duplicating 16 GB), make a portable standalone bundle by copying `build/odyssey-cutefish.img`, `build/cutefish-efi-vars.fd`, `build/odyssey_ed25519*`, and `models/` into `Odyssey OS.app/Contents/Resources/odyssey-data/` and pointing `ODYSSEY_ROOT` inside `Contents/MacOS/OdysseyOS` to that folder (along with `brew install llama.cpp` on the target Mac, or bundling `llama-server`).
+   - If transferred over the internet, macOS Gatekeeper will require clearing the quarantine attribute (`xattr -cr "/Applications/Odyssey OS.app"`) or right-clicking → **Open** once unless signed with an Apple Developer ID certificate.

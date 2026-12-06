@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Odyssey Daemon Environment Sync
+Comment=Import Wayland/X11 and D-Bus session environment into odyssey-daemon user service
+Exec=sh -c "systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP DBUS_SESSION_BUS_ADDRESS QT_QPA_PLATFORMTHEME; systemctl --user restart odyssey-daemon"
+NoDisplay=true

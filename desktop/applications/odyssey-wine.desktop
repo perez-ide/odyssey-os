@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Odyssey Windows App Runner
+Comment=Run Windows executables (.exe/.msi) via Bottles or Wine
+Exec=/usr/libexec/odyssey/odyssey-wine-launch.sh %f
+Icon=application-x-ms-dos-executable
+Terminal=false
+NoDisplay=true
+MimeType=application/x-ms-dos-executable;application/x-msi;application/x-msdownload;

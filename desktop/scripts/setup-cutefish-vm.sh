@@ -1,0 +1,284 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Provision a fresh Debian 13 (trixie) VM with Cutefish 1.0 (C++20/Skia/Wayland)
+# and wire odyssey-daemon + Qt 6 Cutefish-styled Odyssey UI surfaces.
+
+if [[ "$(id -u)" -ne 0 ]]; then
+    echo "[odyssey-cutefish] Run as root: sudo $0" >&2
+    exit 1
+fi
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+MAC_HOST_IP="${ODYSSEY_MAC_HOST_IP:-192.168.64.1}"
+DEV_USER="${ODYSSEY_USER:-odyssey}"
+DEV_HOME="/home/${DEV_USER}"
+
+export DEBIAN_FRONTEND=noninteractive
+
+echo "[odyssey-cutefish] Adding Cutefish 1.0 Debian 13 (trixie-nightly) repository..."
+apt-get update
+apt-get install -y --no-install-recommends ca-certificates curl gnupg
+
+install -d -m 0755 /usr/share/keyrings
+curl -fsSL https://download.cutefish.org/debian/cutefish.asc -o /usr/share/keyrings/cutefish.asc
+chmod 0644 /usr/share/keyrings/cutefish.asc
+cat > /etc/apt/sources.list.d/cutefish.list <<'EOF'
+deb [signed-by=/usr/share/keyrings/cutefish.asc] https://download.cutefish.org/debian trixie-nightly main
+EOF
+
+apt-get update
+
+echo "[odyssey-cutefish] Enabling zram swap before installing Cutefish 1.0..."
+apt-get install -y --no-install-recommends systemd-zram-generator
+mkdir -p /etc/systemd
+cat > /etc/systemd/zram-generator.conf <<'EOF'
+[zram0]
+zram-size = ram / 2
+compression-algorithm = zstd
+swap-priority = 100
+EOF
+systemctl daemon-reload
+systemctl start systemd-zram-setup@zram0.service >/dev/null 2>&1 || true
+
+echo "[odyssey-cutefish] Installing Cutefish 1.0 desktop core and fonts..."
+apt-get install -y --no-install-recommends \
+    cutefish-desktop \
+    cutefish-computer-use \
+    xwayland \
+    xdg-user-dirs \
+    fonts-inter \
+    fonts-noto-core \
+    fonts-noto-mono \
+    fonts-noto-color-emoji \
+    desktop-file-utils \
+    hicolor-icon-theme \
+    network-manager \
+    pipewire-audio
+
+echo "[odyssey-cutefish] Installing Qt 6 QML runtime and Odyssey utilities..."
+apt-get install -y --no-install-recommends \
+    qt6-wayland \
+    qt6-svg-plugins \
+    qml-qt6 \
+    qt6-declarative-dev-tools \
+    qml6-module-qtquick \
+    qml6-module-qtquick-controls \
+    qml6-module-qtquick-layouts \
+    qml6-module-qtquick-window \
+    qml6-module-qtquick-templates \
+    wl-clipboard \
+    libnotify-bin \
+    flatpak \
+    brightnessctl \
+    python3 \
+    jq \
+    pciutils \
+    plymouth \
+    plymouth-themes \
+    tesseract-ocr \
+    epiphany-browser
+
+# Install grim if available for clean Wayland desktop verification screenshots
+apt-get install -y --no-install-recommends grim >/dev/null 2>&1 || true
+apt-get clean
+
+# Persist repo virtiofs mount across reboots
+mkdir -p /mnt/odyssey
+if ! grep -qE '^odyssey[[:space:]]+/mnt/odyssey' /etc/fstab; then
+    echo 'odyssey /mnt/odyssey virtiofs defaults,_netdev,nofail 0 0' >> /etc/fstab
+fi
+
+# Run hardware tier detection
+"${REPO_ROOT}/desktop/scripts/first-boot-detect.sh"
+
+# Flathub remote for Odyssey Software Center
+flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo >/dev/null 2>&1 || true
+
+# Enable Cutefish display manager + autologin for odyssey user
+systemctl enable cutefish-dm.service
+if id "${DEV_USER}" >/dev/null 2>&1; then
+    cat > /etc/cutefish-dm.conf <<EOF
+[Autologin]
+User=${DEV_USER}
+Relogin=true
+EOF
+    cat > "/etc/sudoers.d/${DEV_USER}" <<EOF
+${DEV_USER} ALL=(ALL) NOPASSWD: ALL
+EOF
+    chmod 0440 "/etc/sudoers.d/${DEV_USER}"
+fi
+
+# Install Odyssey SVG icons
+install -d -m 0755 /usr/share/icons/hicolor/scalable/apps
+for icon in "${REPO_ROOT}"/desktop/icons/*.svg; do
+    [[ -f "${icon}" ]] && install -m 0644 "${icon}" /usr/share/icons/hicolor/scalable/apps/
+done
+gtk-update-icon-cache -f /usr/share/icons/hicolor >/dev/null 2>&1 || true
+
+# Install custom Odyssey Plymouth boot theme (no GRUB changes)
+if command -v plymouth-set-default-theme >/dev/null 2>&1; then
+    install -d -m 0755 /usr/share/plymouth/themes/odyssey
+    install -m 0644 "${REPO_ROOT}/desktop/plymouth/odyssey/odyssey.plymouth" /usr/share/plymouth/themes/odyssey/odyssey.plymouth
+    install -m 0644 "${REPO_ROOT}/desktop/plymouth/odyssey/odyssey.script" /usr/share/plymouth/themes/odyssey/odyssey.script
+    if [[ -f "${REPO_ROOT}/desktop/plymouth/odyssey/logo.png" ]]; then
+        install -m 0644 "${REPO_ROOT}/desktop/plymouth/odyssey/logo.png" /usr/share/plymouth/themes/odyssey/logo.png
+    fi
+    plymouth-set-default-theme -R odyssey >/dev/null 2>&1 || true
+fi
+
+# Mark Odyssey UI scripts executable
+chmod 0755 \
+    "${REPO_ROOT}/ui/scripts/odyssey-qml.sh" \
+    "${REPO_ROOT}/ui/scripts/odyssey-summon.sh" \
+    "${REPO_ROOT}/ui/scripts/odyssey-setup.sh" \
+    "${REPO_ROOT}/ui/scripts/odyssey-rewrite-hotkey.sh" \
+    "${REPO_ROOT}/desktop/scripts/odyssey-waydroid-setup.sh" \
+    "${REPO_ROOT}/desktop/scripts/odyssey-hotkey.py"
+
+# Install Odyssey .desktop applications
+install -d -m 0755 /usr/share/applications
+cat > /usr/share/applications/odyssey-summon.desktop <<EOF
+[Desktop Entry]
+Type=Application
+Name=Odyssey Summon
+GenericName=AI Command Launcher
+Comment=Summon local AI to run tasks or chat
+Exec=${REPO_ROOT}/ui/scripts/odyssey-summon.sh
+Icon=odyssey-summon
+Categories=Utility;
+StartupNotify=false
+EOF
+
+cat > /usr/share/applications/odyssey-chat.desktop <<EOF
+[Desktop Entry]
+Type=Application
+Name=Odyssey Assistant
+GenericName=Local AI Assistant
+Comment=Chat with local Odyssey AI and manage your desktop
+Exec=${REPO_ROOT}/ui/scripts/odyssey-qml.sh ${REPO_ROOT}/ui/chat-window/Main.qml
+Icon=odyssey-ai
+Categories=Utility;
+StartupNotify=false
+EOF
+
+cat > /usr/share/applications/odyssey-store.desktop <<EOF
+[Desktop Entry]
+Type=Application
+Name=Odyssey Software Center
+GenericName=Software Center
+Comment=Browse Debian APT, Flathub apps, and AI recommendations
+Exec=${REPO_ROOT}/ui/scripts/odyssey-qml.sh ${REPO_ROOT}/ui/app-store/Main.qml
+Icon=odyssey-store
+Categories=System;PackageManager;
+StartupNotify=false
+EOF
+
+cat > /usr/share/applications/odyssey-rewrite.desktop <<EOF
+[Desktop Entry]
+Type=Application
+Name=Odyssey Text Rewrite
+Exec=${REPO_ROOT}/ui/scripts/odyssey-rewrite-hotkey.sh
+Icon=accessories-text-editor
+Categories=Utility;
+NoDisplay=true
+EOF
+
+install -d -m 0755 /usr/libexec/odyssey
+install -m 0755 "${REPO_ROOT}/desktop/scripts/odyssey-wine-launch.sh" /usr/libexec/odyssey/odyssey-wine-launch.sh
+install -m 0755 "${REPO_ROOT}/desktop/scripts/odyssey-waydroid-setup.sh" /usr/libexec/odyssey/odyssey-waydroid-setup.sh
+install -m 0644 "${REPO_ROOT}/desktop/applications/odyssey-wine.desktop" /usr/share/applications/odyssey-wine.desktop
+install -m 0644 "${REPO_ROOT}/desktop/applications/odyssey-android.desktop" /usr/share/applications/odyssey-android.desktop
+update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+
+# Autostart session env importer & first-boot hardware-aware AI setup wizard
+install -d -m 0755 /etc/xdg/autostart
+install -m 0644 "${REPO_ROOT}/desktop/applications/odyssey-daemon-env.desktop" /etc/xdg/autostart/odyssey-daemon-env.desktop
+sed "s|^Exec=.*|Exec=${REPO_ROOT}/ui/scripts/odyssey-setup.sh|" \
+    "${REPO_ROOT}/desktop/applications/odyssey-setup.desktop" > /etc/xdg/autostart/odyssey-setup.desktop
+chmod 0644 /etc/xdg/autostart/odyssey-setup.desktop
+
+# Configure Cutefish 1.0 Light Theme default + Dock pins + odyssey-daemon systemd user unit
+if id "${DEV_USER}" >/dev/null 2>&1; then
+    DEV_UID="$(id -u "${DEV_USER}")"
+    DEV_GID="$(id -g "${DEV_USER}")"
+
+    install -d -m 0755 -o "${DEV_USER}" -g "${DEV_GID}" \
+        "${DEV_HOME}/.config/cutefish" \
+        "${DEV_HOME}/.config/systemd/user" \
+        "${DEV_HOME}/.config/systemd/user/default.target.wants" \
+        "${DEV_HOME}/.local/share/odyssey"
+
+    cat > "${DEV_HOME}/.config/cutefish/services.conf" <<'EOF'
+[Appearance]
+DarkMode=false
+AccentColor=0
+Font=Inter
+FixedFont=Noto Mono
+FontSize=9
+IconTheme=Cutefish
+ContinuousCorners=true
+ReduceTransparency=false
+EOF
+
+    cat > "${DEV_HOME}/.config/cutefish/shell.conf" <<'EOF'
+[Dock]
+Pinned=odyssey-summon, odyssey-chat, odyssey-store, cutefish-filemanager, cutefish-terminal, org.gnome.Epiphany, cutefish-settings
+EOF
+
+    cat > /etc/odyssey/dev-vm.env <<EOF
+ODYSSEY_LLAMA_URL=http://${MAC_HOST_IP}:8080
+ODYSSEY_AUDIT_LOG=${DEV_HOME}/.local/share/odyssey/audit.jsonl
+ODYSSEY_HISTORY_PATH=${DEV_HOME}/.local/share/odyssey/history.jsonl
+EOF
+
+    cat > "${DEV_HOME}/.config/systemd/user/odyssey-daemon.service" <<EOF
+[Unit]
+Description=Odyssey OS Agent Daemon (Dev VM User Session)
+After=graphical-session.target
+ConditionUser=!cutefish-dm
+ConditionUser=!sddm
+ConditionUser=!root
+
+[Service]
+Type=simple
+Environment=PYTHONPATH=${REPO_ROOT}/ai-daemon
+EnvironmentFile=/etc/odyssey/dev-vm.env
+ExecStart=/usr/bin/python3 -m odyssey_daemon.server --host 127.0.0.1 --port 11435
+KillMode=process
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target
+EOF
+
+    ln -sf "${DEV_HOME}/.config/systemd/user/odyssey-daemon.service" \
+        "${DEV_HOME}/.config/systemd/user/default.target.wants/odyssey-daemon.service"
+
+    chown -R "${DEV_USER}:${DEV_GID}" "${DEV_HOME}/.config" "${DEV_HOME}/.local"
+
+    # Global hotkey service (Meta+Space Summon / Meta+Shift+R Rewrite)
+    cat > /etc/systemd/system/odyssey-hotkey.service <<EOF
+[Unit]
+Description=Odyssey Global Hotkey Listener (Cutefish Wayland)
+After=cutefish-dm.service
+
+[Service]
+Type=simple
+Environment=ODYSSEY_UID=${DEV_UID}
+Environment=ODYSSEY_SUMMON_SCRIPT=${REPO_ROOT}/ui/scripts/odyssey-summon.sh
+Environment=ODYSSEY_REWRITE_SCRIPT=${REPO_ROOT}/ui/scripts/odyssey-rewrite-hotkey.sh
+ExecStart=/usr/bin/python3 ${REPO_ROOT}/desktop/scripts/odyssey-hotkey.py
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+    systemctl daemon-reload
+    systemctl enable odyssey-hotkey.service
+fi
+
+echo "[odyssey-cutefish] Provisioning complete. Reboot to launch Cutefish 1.0 + Odyssey OS."

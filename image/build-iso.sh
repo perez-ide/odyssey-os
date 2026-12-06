@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Scripted Debian 13 (trixie) + Cutefish 1.0 ISO builder using live-build.
+# Run inside a Debian 13 (trixie) or Ubuntu host/container with live-build installed.
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+WORK_DIR="${WORK_DIR:-${REPO_ROOT}/live-build-work}"
+DIST_DIR="${DIST_DIR:-${REPO_ROOT}/dist}"
+ARCH="${ARCH:-amd64}"
+CODENAME="trixie"
+
+if [[ "$(uname -s)" != "Linux" ]]; then
+    echo "[odyssey-iso] Error: build-iso.sh must run on Linux with live-build installed." >&2
+    exit 1
+fi
+
+if ! command -v lb >/dev/null 2>&1; then
+    echo "[odyssey-iso] Error: 'live-build' (lb) is not installed. Run: sudo apt-get install -y live-build" >&2
+    exit 1
+fi
+
+mkdir -p "${WORK_DIR}" "${DIST_DIR}"
+cd "${WORK_DIR}"
+
+lb clean --purge || true
+
+lb config \
+    --distribution "${CODENAME}" \
+    --architecture "${ARCH}" \
+    --archive-areas "main contrib non-free non-free-firmware" \
+    --binary-images iso-hybrid \
+    --bootappend-live "boot=live components quiet splash" \
+    --debian-installer none
+
+mkdir -p config/archives config/package-lists config/packages.chroot config/hooks/normal \
+    config/includes.chroot/etc/odyssey config/includes.chroot/usr/share/plymouth/themes/odyssey
+
+# Official Cutefish 1.0 repository (Debian 13 trixie-nightly)
+curl -fsSL https://download.cutefish.org/debian/cutefish.asc -o config/archives/cutefish.key.chroot
+cp config/archives/cutefish.key.chroot config/archives/cutefish.key.binary
+echo "deb https://download.cutefish.org/debian trixie-nightly main" > config/archives/cutefish.list.chroot
+
+cat > config/package-lists/odyssey.list.chroot <<'EOF'
+# Cutefish 1.0 Desktop
+cutefish-desktop
+cutefish-computer-use
+xwayland
+xdg-user-dirs
+
+# Boot splash & graphical installer (models downloaded by first-boot setup wizard)
+plymouth
+plymouth-themes
+calamares
+calamares-settings-debian
+
+# Live system & base
+live-boot
+live-config
+sudo
+network-manager
+pipewire-audio
+systemd-zram-generator
+brightnessctl
+flatpak
+tesseract-ocr
+python3
+curl
+jq
+
+# Qt 6 QML runtime for Odyssey UI
+qt6-wayland
+qt6-svg-plugins
+qml-qt6
+qt6-declarative-dev-tools
+qml6-module-qtquick
+qml6-module-qtquick-controls
+qml6-module-qtquick-layouts
+qml6-module-qtquick-window
+qml6-module-qtquick-templates
+wl-clipboard
+libnotify-bin
+
+# Fonts & browser
+fonts-inter
+fonts-noto-core
+fonts-noto-mono
+fonts-noto-color-emoji
+epiphany-browser
+
+# Windows app compatibility (x86_64/x86 builds)
+#if ARCHITECTURES amd64
+wine
+wine32
+winetricks
+#endif
+EOF
+
+# Copy Odyssey Plymouth boot theme into live chroot
+if [[ -d "${REPO_ROOT}/desktop/plymouth/odyssey" ]]; then
+    cp -r "${REPO_ROOT}/desktop/plymouth/odyssey/." config/includes.chroot/usr/share/plymouth/themes/odyssey/
+fi
+
+# Inject locally built .deb packages (odyssey-daemon, odyssey-ui, odyssey-desktop) if present.
+if compgen -G "${DIST_DIR}/odyssey-*.deb" > /dev/null; then
+    cp "${DIST_DIR}"/odyssey-*.deb config/packages.chroot/
+fi
+
+cat > config/hooks/normal/0100-odyssey-setup.hook.chroot <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "$(dpkg --print-architecture)" == "amd64" ]]; then
+    dpkg --add-architecture i386
+    apt-get update
+fi
+
+systemctl enable cutefish-dm.service
+if command -v plymouth-set-default-theme >/dev/null 2>&1; then
+    plymouth-set-default-theme -R odyssey 2>/dev/null || true
+fi
+
+# Reduce USB flash wear on live/installed USB media
+cat >> /etc/fstab <<'FSTAB'
+tmpfs /tmp tmpfs defaults,noatime,mode=1777 0 0
+tmpfs /var/log tmpfs defaults,noatime,mode=0755 0 0
+FSTAB
+
+flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo 2>/dev/null || true
+if command -v xdg-mime >/dev/null 2>&1 && [[ -f /usr/share/applications/odyssey-wine.desktop ]]; then
+    xdg-mime default odyssey-wine.desktop application/x-ms-dos-executable application/x-msi application/x-msdownload || true
+fi
+
+systemctl enable odyssey-llama.service 2>/dev/null || true
+systemctl --global enable odyssey-daemon.service 2>/dev/null || true
+EOF
+chmod +x config/hooks/normal/0100-odyssey-setup.hook.chroot
+
+lb build
+
+if [[ -f "live-image-${ARCH}.hybrid.iso" ]]; then
+    mv "live-image-${ARCH}.hybrid.iso" "${DIST_DIR}/odyssey-os-${CODENAME}-${ARCH}.iso"
+    echo "[odyssey-iso] Built ${DIST_DIR}/odyssey-os-${CODENAME}-${ARCH}.iso"
+fi

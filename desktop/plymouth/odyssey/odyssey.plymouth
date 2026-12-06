@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Odyssey OS
+Description=Minimal Cutefish-inspired boot splash for Odyssey OS
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/odyssey
+ScriptFile=/usr/share/plymouth/themes/odyssey/odyssey.script

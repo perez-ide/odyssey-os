@@ -1,0 +1,35 @@
+name: "odyssey-ui"
+arch: "all"
+platform: "linux"
+version: "0.2.0"
+section: "misc"
+priority: "optional"
+maintainer: "Odyssey OS <dev@odysseyos.local>"
+description: |
+  Odyssey OS Cutefish 1.0 styled Qt 6 QML surfaces (summon overlay, assistant, software center).
+depends:
+  - odyssey-daemon
+  - qt6-wayland
+  - qt6-svg-plugins
+  - qml-qt6
+  - qt6-declarative-dev-tools
+  - qml6-module-qtquick
+  - qml6-module-qtquick-controls
+  - qml6-module-qtquick-layouts
+  - qml6-module-qtquick-window
+  - qml6-module-qtquick-templates
+  - wl-clipboard
+  - libnotify-bin
+contents:
+  - src: ./ui/theme
+    dst: /usr/share/odyssey/ui/theme
+  - src: ./ui/summon-overlay
+    dst: /usr/share/odyssey/ui/summon-overlay
+  - src: ./ui/chat-window
+    dst: /usr/share/odyssey/ui/chat-window
+  - src: ./ui/app-store
+    dst: /usr/share/odyssey/ui/app-store
+  - src: ./ui/setup-wizard
+    dst: /usr/share/odyssey/ui/setup-wizard
+  - src: ./ui/scripts
+    dst: /usr/share/odyssey/ui/scripts

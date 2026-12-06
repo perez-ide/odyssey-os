@@ -1,0 +1,20 @@
+[Unit]
+Description=Odyssey OS Local LLM Server (llama.cpp)
+After=local-fs.target
+
+[Service]
+Type=simple
+User=odyssey
+Group=odyssey
+EnvironmentFile=-/etc/odyssey/llama.env
+ExecStart=/usr/local/bin/llama-server \
+  --model /var/lib/odyssey/models/Qwen3-1.7B-Q4_K_M.gguf \
+  --host 127.0.0.1 \
+  --port 8080 \
+  --ctx-size 4096 \
+  --jinja
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,21 @@
+# Models & large binary images
+*.gguf
+*.iso
+*.img
+*.deb
+
+# Build outputs & caches
+build/
+dist/
+live-build-work/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# OS & editor files
+.DS_Store
+*.swp
+.vscode/
+.idea/

@@ -1,0 +1,560 @@
+"""Local HTTP/IPC server for odyssey-daemon."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import parse_qs, urlparse
+
+from . import __version__
+from .config import DaemonConfig, load_config
+from .history import HistoryStore
+from .model_manager import ModelManager, _detect_current_theme
+from .permissions import PermissionGate, wrap_untrusted_text
+from .setup_manager import SetupManager
+from .tools import (
+    _PACKAGE_NAME_RE,
+    _handle_set_dark_mode,
+    ToolRegistry,
+    build_default_registry,
+    capture_screen,
+    list_installed_packages,
+    search_packages,
+    set_accent_color,
+    summarize_tool_results,
+)
+
+
+_REVERT_PHRASES = {
+    "switch back",
+    "change back",
+    "go back",
+    "revert",
+    "revert that",
+    "undo",
+    "undo that",
+    "turn it off",
+    "turn it back",
+    "back to normal",
+    "it didn't switch back",
+    "it didn't change back",
+    "didn't switch back",
+    "switch it back",
+    "change it back",
+}
+
+_QUESTION_PREFIXES = ("what is ", "what's ", "how does ", "how do ", "why ", "explain ", "tell me about ")
+
+
+_SYSTEM_KEYWORDS = (
+    "open",
+    "launch",
+    "start",
+    "close",
+    "quit",
+    "kill",
+    "exit",
+    "dark",
+    "light",
+    "theme",
+    "mode",
+    "bright",
+    "dim",
+    "wifi",
+    "wi-fi",
+    "timer",
+    "remind",
+    "alarm",
+    "file",
+    "folder",
+    "document",
+    "recent",
+    "app",
+    "install",
+    "package",
+    "switch",
+    "revert",
+    "undo",
+    "turn on",
+    "turn off",
+)
+
+
+def _should_offer_tools(prompt: str, session_entries: List[Dict[str, Any]]) -> bool:
+    """Offer desktop tools unless the prompt is purely creative writing or general Q&A."""
+    lowered = prompt.strip().lower()
+    if any(kw in lowered for kw in _SYSTEM_KEYWORDS):
+        return True
+    if lowered in _REVERT_PHRASES or _last_assistant_involved_theme(session_entries):
+        if len(lowered.split()) <= 5:
+            return True
+    # Default: skip tools on clearly pure drafting / knowledge queries so small models don't hallucinate open_app.
+    if re.match(r"^(write|draft|compose|explain|summarize|translate|tell me|what is|what's|who is|why |how )\b", lowered):
+        return False
+    return True
+
+
+def _last_assistant_involved_theme(session_entries: List[Dict[str, Any]]) -> bool:
+    for entry in reversed(session_entries):
+        if entry.get("role") != "assistant":
+            continue
+        for tr in entry.get("tool_results") or []:
+            if isinstance(tr, dict) and tr.get("tool") == "set_dark_mode":
+                return True
+        content = str(entry.get("content") or "").lower()
+        return "dark mode" in content or "light mode" in content
+    return False
+
+
+def _resolve_theme_tool_fallback(
+    prompt: str,
+    session_entries: List[Dict[str, Any]],
+    tool_calls: List[Dict[str, Any]],
+    current_theme: str,
+) -> List[Dict[str, Any]]:
+    """Ensure explicit theme requests and short revert follow-ups invoke `set_dark_mode` accurately."""
+    p = re.sub(r"[.!?,]+$", "", prompt.strip().lower()).strip()
+    if not p or p.startswith(_QUESTION_PREFIXES):
+        return tool_calls
+
+    desired_enabled: Optional[bool] = None
+    light_markers = (
+        "light mode",
+        "turn off dark mode",
+        "disable dark mode",
+        "exit dark mode",
+        "switch to light",
+        "go back to light",
+    )
+    dark_markers = (
+        "dark mode",
+        "turn on dark mode",
+        "enable dark mode",
+        "switch to dark",
+        "go to dark",
+    )
+
+    if any(marker in p for marker in light_markers):
+        desired_enabled = False
+    elif any(marker in p for marker in dark_markers) and not any(
+        neg in p for neg in ("turn off dark", "disable dark", "exit dark", "not dark")
+    ):
+        desired_enabled = True
+    elif p in _REVERT_PHRASES and _last_assistant_involved_theme(session_entries):
+        desired_enabled = current_theme != "dark"
+
+    if desired_enabled is None:
+        return tool_calls
+
+    updated: List[Dict[str, Any]] = []
+    saw_dark_mode = False
+    for call in tool_calls:
+        fn = call.get("function") or {}
+        if fn.get("name") == "set_dark_mode":
+            saw_dark_mode = True
+            raw_args = fn.get("arguments", "{}")
+            try:
+                parsed = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+            except (ValueError, TypeError):
+                parsed = {}
+            if bool(parsed.get("enabled")) != desired_enabled:
+                updated.append(
+                    {
+                        **call,
+                        "function": {
+                            **fn,
+                            "name": "set_dark_mode",
+                            "arguments": json.dumps({"enabled": desired_enabled}),
+                        },
+                    }
+                )
+            else:
+                updated.append(call)
+        else:
+            updated.append(call)
+
+    if saw_dark_mode:
+        return updated
+    if not tool_calls:
+        return [{"function": {"name": "set_dark_mode", "arguments": json.dumps({"enabled": desired_enabled})}}]
+    return tool_calls
+
+
+class OdysseyAgentService:
+    """Coordinates model inference, tool calls, and permission checks."""
+
+    def __init__(
+        self,
+        config: DaemonConfig,
+        registry: Optional[ToolRegistry] = None,
+    ) -> None:
+        self.config = config
+        self.registry = registry or build_default_registry()
+        self.gate = PermissionGate(
+            whitelist=self.registry.risk_map(),
+            audit_log_path=config.audit_log_path,
+        )
+        self.models = ModelManager(config)
+        self.history = HistoryStore(config.history_path)
+        self.setup = SetupManager(models_dir=config.models_dir, dry_run=config.dry_run)
+
+    def handle_chat(self, body: Dict[str, Any]) -> Dict[str, Any]:
+        prompt = str(body.get("prompt", "")).strip()
+        if not prompt:
+            raise ValueError("'prompt' is required")
+        session_id = str(body.get("session_id", "default")).strip() or "default"
+        model_tier = str(body.get("model_tier", "fast"))
+        include_screen = bool(body.get("include_screen", False))
+        raw_history = body.get("history") or []
+        messages: List[Dict[str, Any]] = [
+            {"role": str(item["role"]), "content": str(item["content"])}
+            for item in raw_history
+            if isinstance(item, dict) and "role" in item and "content" in item
+        ]
+
+        screen_attached = False
+        screen_mode = "none"
+        user_content: Any = prompt
+        if include_screen:
+            cap = capture_screen(dry_run=self.config.dry_run)
+            if cap.get("ok"):
+                if self.config.dry_run:
+                    screen_attached = True
+                    screen_mode = "dry_run"
+                    user_content = f"{prompt}\n\n{wrap_untrusted_text('screen_ocr', str(cap.get('ocr_text', '')))}"
+                elif self.models.vision_capable() and cap.get("image_base64"):
+                    screen_attached = True
+                    screen_mode = "vision"
+                    user_content = [
+                        {"type": "text", "text": prompt},
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": f"data:image/png;base64,{cap['image_base64']}"},
+                        },
+                    ]
+                elif cap.get("ocr_text"):
+                    screen_attached = True
+                    screen_mode = "ocr"
+                    user_content = f"{prompt}\n\n{wrap_untrusted_text('screen_ocr', str(cap['ocr_text']))}"
+                else:
+                    screen_mode = "unavailable"
+                    user_content = (
+                        f"{prompt}\n\n[Note: Screen screenshot was captured, but no Vision model or OCR text was available. "
+                        "Advise the user to enable a Vision model or install tesseract-ocr.]"
+                    )
+
+        messages.append({"role": "user", "content": user_content})
+        prior_entries = self.history.get_session(session_id)
+        self.history.append(session_id=session_id, role="user", content=prompt)
+
+        offer_tools = (
+            _should_offer_tools(prompt, prior_entries)
+            if not screen_attached or any(kw in prompt.lower() for kw in _SYSTEM_KEYWORDS)
+            else False
+        )
+        chat_tools = (
+            [
+                schema
+                for schema in self.registry.openai_schemas()
+                if (schema.get("function") or {}).get("name") != "rewrite_text"
+            ]
+            if offer_tools
+            else None
+        )
+        completion = self.models.chat_completion(
+            messages=messages,
+            tools=chat_tools,
+            model_tier=model_tier,
+        )
+        message = completion.get("choices", [{}])[0].get("message", {})
+        original_tool_calls = list(message.get("tool_calls") or [])
+        raw_tool_calls = (
+            original_tool_calls
+            if self.config.dry_run
+            else _resolve_theme_tool_fallback(prompt, prior_entries, original_tool_calls, _detect_current_theme())
+        )
+        fallback_applied = raw_tool_calls != original_tool_calls
+        tool_results: List[Dict[str, Any]] = []
+
+        for tool_call in raw_tool_calls:
+            fn = tool_call.get("function") or {}
+            tool_name = str(fn.get("name", ""))
+            raw_args = fn.get("arguments", "{}")
+            try:
+                parsed_args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+            except (ValueError, TypeError):
+                parsed_args = {}
+
+            decision = self.gate.evaluate(tool_name, parsed_args)
+            if decision.allowed:
+                output = self.registry.execute(tool_name, parsed_args, dry_run=self.config.dry_run)
+                self.gate.record_audit(tool_name, parsed_args, status="executed")
+                tool_results.append({"tool": tool_name, "status": "executed", "output": output})
+            elif decision.requires_confirmation:
+                tool_results.append(
+                    {
+                        "tool": tool_name,
+                        "status": "confirmation_required",
+                        "confirmation_id": decision.confirmation_id,
+                        "reason": decision.reason,
+                        "arguments": parsed_args,
+                    }
+                )
+            else:
+                tool_results.append({"tool": tool_name, "status": "blocked", "reason": decision.reason})
+
+        reply_text = str(message.get("content") or "").strip()
+        if (fallback_applied or not reply_text) and tool_results:
+            reply_text = summarize_tool_results(tool_results)
+
+        self.history.append(
+            session_id=session_id,
+            role="assistant",
+            content=reply_text,
+            model=self.models.active_model.name,
+            tool_results=tool_results,
+        )
+
+        return {
+            "session_id": session_id,
+            "reply": reply_text,
+            "model": self.models.active_model.name,
+            "state": self.models.status_snapshot(),
+            "tool_results": tool_results,
+            "screen_attached": screen_attached,
+            "screen_mode": screen_mode,
+        }
+
+    def handle_open_app(self, body: Dict[str, Any]) -> Dict[str, Any]:
+        """Launch a desktop app directly without invoking the LLM."""
+        app_name = str(body.get("app_name", "")).strip()
+        if not app_name:
+            raise ValueError("'app_name' is required")
+        args = {"app_name": app_name}
+        decision = self.gate.evaluate("open_app", args)
+        if not decision.allowed:
+            return {"executed": False, "app_name": app_name, "error": decision.reason}
+        output = self.registry.execute("open_app", args, dry_run=self.config.dry_run)
+        self.gate.record_audit("open_app", args, status="executed")
+        return output
+
+    def handle_appearance_theme(self, body: Dict[str, Any]) -> Dict[str, Any]:
+        """Update desktop dark mode and/or Cutefish accent color index safely."""
+        results: Dict[str, Any] = {}
+        if "dark_mode" in body and body["dark_mode"] is not None:
+            enabled = bool(body["dark_mode"])
+            results["dark_mode"] = _handle_set_dark_mode({"enabled": enabled}, dry_run=self.config.dry_run)
+            self.gate.record_audit("set_dark_mode", {"enabled": enabled}, status="executed")
+        if "accent_index" in body and body["accent_index"] is not None:
+            idx = int(body["accent_index"])
+            results["accent_color"] = set_accent_color(idx, dry_run=self.config.dry_run)
+            self.gate.record_audit("set_accent_color", {"accent_index": idx}, status="executed")
+        return {
+            "ok": True,
+            "results": results,
+            "state": self.models.status_snapshot(),
+        }
+
+    def handle_package_install(self, body: Dict[str, Any]) -> Dict[str, Any]:
+        """Queue a package installation directly through PermissionGate (CONFIRM_REQUIRED)."""
+        pkg = str(body.get("package_name", "")).strip()
+        source = str(body.get("source", "")).strip().lower()
+        if not pkg or not _PACKAGE_NAME_RE.fullmatch(pkg):
+            raise ValueError(f"Invalid package_name '{pkg}'")
+        if source not in {"apt", "flatpak"}:
+            raise ValueError(f"Unsupported source '{source}' (must be 'apt' or 'flatpak')")
+
+        args = {"package_name": pkg, "source": source}
+        decision = self.gate.evaluate("install_package", args)
+        if decision.requires_confirmation:
+            return {
+                "status": "confirmation_required",
+                "confirmation_id": decision.confirmation_id,
+                "reason": decision.reason,
+                "package_name": pkg,
+                "source": source,
+            }
+        if decision.allowed:
+            output = self.registry.execute("install_package", args, dry_run=self.config.dry_run)
+            self.gate.record_audit("install_package", args, status="executed")
+            return {"status": "executed", "package_name": pkg, "source": source, "output": output}
+        return {"status": "blocked", "package_name": pkg, "source": source, "reason": decision.reason}
+
+    def handle_confirm(self, body: Dict[str, Any]) -> Dict[str, Any]:
+        confirmation_id = str(body.get("confirmation_id", "")).strip()
+        approved = bool(body.get("approved", False))
+        if not confirmation_id:
+            raise ValueError("'confirmation_id' is required")
+        action = self.gate.resolve_confirmation(confirmation_id, approved=approved)
+        if action is None:
+            return {"confirmation_id": confirmation_id, "approved": approved, "executed": False}
+        output = self.registry.execute(action.tool_name, action.arguments, dry_run=self.config.dry_run)
+        return {
+            "confirmation_id": confirmation_id,
+            "approved": True,
+            "executed": True,
+            "tool": action.tool_name,
+            "output": output,
+        }
+
+
+def make_handler(service: OdysseyAgentService):
+    """Create a ThreadingHTTPServer request handler bound to OdysseyAgentService."""
+
+    class OdysseyRequestHandler(BaseHTTPRequestHandler):
+        def _send_json(self, status: int, payload: Dict[str, Any]) -> None:
+            raw = json.dumps(payload).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def _read_json(self) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length) if length > 0 else b"{}"
+            try:
+                parsed = json.loads(raw.decode("utf-8"))
+            except (ValueError, UnicodeDecodeError) as exc:
+                return None, f"Invalid JSON body: {exc}"
+            if not isinstance(parsed, dict):
+                return None, "JSON body must be an object"
+            return parsed, None
+
+        def log_message(self, format: str, *args: Any) -> None:
+            # Keep systemd journal clean; actions are logged to audit.jsonl.
+            return
+
+        def do_GET(self) -> None:
+            parsed = urlparse(self.path)
+            if parsed.path == "/health":
+                self._send_json(HTTPStatus.OK, {"ok": True, "version": __version__})
+                return
+            if parsed.path == "/status":
+                self._send_json(HTTPStatus.OK, service.models.status_snapshot())
+                return
+            if parsed.path == "/tools":
+                self._send_json(HTTPStatus.OK, {"tools": service.registry.list_metadata()})
+                return
+            if parsed.path == "/packages/search":
+                query = parse_qs(parsed.query)
+                q = query.get("q", [""])[0]
+                source = query.get("source", ["all"])[0]
+                self._send_json(
+                    HTTPStatus.OK,
+                    search_packages(q, source=source, dry_run=service.config.dry_run),
+                )
+                return
+            if parsed.path == "/packages/installed":
+                self._send_json(HTTPStatus.OK, list_installed_packages(dry_run=service.config.dry_run))
+                return
+            if parsed.path == "/setup/hardware":
+                self._send_json(HTTPStatus.OK, service.setup.hardware_summary())
+                return
+            if parsed.path == "/setup/progress":
+                self._send_json(HTTPStatus.OK, service.setup.progress())
+                return
+            if parsed.path == "/history":
+                query = parse_qs(parsed.query)
+                session_id = query.get("session_id", ["default"])[0]
+                entries = service.history.get_session(session_id=session_id)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "session_id": session_id,
+                        "sessions": service.history.list_sessions(),
+                        "entries": entries,
+                    },
+                )
+                return
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": f"Unknown path: {self.path}"})
+
+        def do_DELETE(self) -> None:
+            parsed = urlparse(self.path)
+            if parsed.path == "/history":
+                query = parse_qs(parsed.query)
+                session_id = query.get("session_id", [None])[0]
+                removed = service.history.clear(session_id=session_id)
+                self._send_json(HTTPStatus.OK, {"cleared": True, "removed": removed, "session_id": session_id})
+                return
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": f"Unknown path: {self.path}"})
+
+        def do_POST(self) -> None:
+            body, err = self._read_json()
+            if err is not None or body is None:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": err or "Invalid body"})
+                return
+            try:
+                if self.path == "/wake":
+                    self._send_json(HTTPStatus.OK, service.models.wake())
+                    return
+                if self.path == "/chat":
+                    self._send_json(HTTPStatus.OK, service.handle_chat(body))
+                    return
+                if self.path == "/rewrite":
+                    text = str(body.get("text", ""))
+                    style = str(body.get("style", "clear"))
+                    self._send_json(HTTPStatus.OK, service.models.rewrite_text(text=text, style=style))
+                    return
+                if self.path == "/confirm":
+                    self._send_json(HTTPStatus.OK, service.handle_confirm(body))
+                    return
+                if self.path == "/packages/install":
+                    self._send_json(HTTPStatus.OK, service.handle_package_install(body))
+                    return
+                if self.path == "/apps/open":
+                    self._send_json(HTTPStatus.OK, service.handle_open_app(body))
+                    return
+                if self.path == "/setup/download":
+                    tier = str(body.get("tier", "")).strip()
+                    self._send_json(HTTPStatus.OK, service.setup.start_download(tier))
+                    return
+                if self.path == "/setup/skip":
+                    self._send_json(HTTPStatus.OK, service.setup.skip())
+                    return
+                if self.path == "/appearance/theme":
+                    self._send_json(HTTPStatus.OK, service.handle_appearance_theme(body))
+                    return
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": f"Unknown path: {self.path}"})
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            except RuntimeError as exc:
+                self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": str(exc)})
+
+    return OdysseyRequestHandler
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="Odyssey OS local AI agent daemon")
+    parser.add_argument("--host", default=None, help="Bind host (default 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=None, help="Bind port (default 11435)")
+    parser.add_argument("--dry-run", action="store_true", help="Do not call llama-server or execute OS commands")
+    args = parser.parse_args(argv)
+
+    config = load_config(dry_run=args.dry_run)
+    if args.host:
+        config.host = args.host
+    if args.port:
+        config.port = args.port
+
+    service = OdysseyAgentService(config=config)
+    server = ThreadingHTTPServer((config.host, config.port), make_handler(service))
+    print(
+        f"odyssey-daemon v{__version__} listening on http://{config.host}:{config.port} "
+        f"(tier={config.hardware_tier.value}, fast_model={config.fast_model.name}, dry_run={config.dry_run})"
+    )
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

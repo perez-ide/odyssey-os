@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Odyssey First-Boot Setup
+Comment=Detect hardware and download matching local AI models
+Exec=/usr/share/odyssey/ui/scripts/odyssey-setup.sh
+OnlyShowIn=Cutefish;X-Cutefish;
+X-GNOME-Autostart-enabled=true
+NoDisplay=true

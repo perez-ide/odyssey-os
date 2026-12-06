@@ -1,0 +1,68 @@
+name: Build Odyssey OS
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test-and-package:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run unit tests
+        run: make test
+
+      - name: Verify shell script syntax
+        run: bash -n desktop/scripts/*.sh ui/scripts/*.sh desktop/vm-macos/*.sh image/build-iso.sh
+
+      - name: Install nfpm
+        run: |
+          NFPM_VERSION="2.41.1"
+          curl -fsSL "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_amd64.deb" -o /tmp/nfpm.deb
+          sudo dpkg -i /tmp/nfpm.deb
+
+      - name: Build .deb packages
+        run: make deb
+
+      - name: Upload .deb artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: odyssey-debs
+          path: dist/odyssey-*.deb
+
+  build-iso:
+    if: github.event_name == 'workflow_dispatch'
+    needs: test-and-package
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download .deb artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: odyssey-debs
+          path: dist
+
+      - name: Install live-build
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y live-build debootstrap xorriso squashfs-tools
+
+      - name: Build Odyssey OS x86-64 ISO
+        run: sudo ./image/build-iso.sh
+
+      - name: Upload ISO artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: odyssey-os-amd64-iso
+          path: dist/odyssey-os-*.iso

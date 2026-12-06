@@ -1,0 +1,1251 @@
+"""Whitelisted MVP tool registry and execution stubs for Odyssey OS."""
+
+from __future__ import annotations
+
+import base64
+import os
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import tempfile
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
+
+from .permissions import RiskLevel
+
+
+_FIELD_CODE_RE = re.compile(r"^%[fFuUdDnNickvm]$")
+_INLINE_FIELD_CODE_RE = re.compile(r"%[fFuUdDnNickvm]")
+
+_APP_ALIASES: Dict[str, List[str]] = {
+    "filemanager": ["cutefish-filemanager.desktop", "org.kde.dolphin.desktop", "dolphin", "thunar", "nautilus", "pcmanfm"],
+    "files": ["cutefish-filemanager.desktop", "org.kde.dolphin.desktop", "dolphin", "thunar", "nautilus", "pcmanfm"],
+    "explorer": ["cutefish-filemanager.desktop", "org.kde.dolphin.desktop", "dolphin", "thunar", "nautilus", "pcmanfm"],
+    "finder": ["cutefish-filemanager.desktop", "org.kde.dolphin.desktop", "dolphin", "thunar", "nautilus", "pcmanfm"],
+    "terminal": ["cutefish-terminal.desktop", "cutefish-terminal", "org.kde.konsole.desktop", "konsole", "alacritty", "gnome-terminal", "xterm", "x-terminal-emulator"],
+    "console": ["cutefish-terminal.desktop", "cutefish-terminal", "org.kde.konsole.desktop", "konsole", "alacritty", "gnome-terminal", "xterm", "x-terminal-emulator"],
+    "shell": ["cutefish-terminal.desktop", "cutefish-terminal", "org.kde.konsole.desktop", "konsole", "alacritty", "gnome-terminal", "xterm", "x-terminal-emulator"],
+    "cmd": ["cutefish-terminal.desktop", "cutefish-terminal", "org.kde.konsole.desktop", "konsole", "alacritty", "gnome-terminal", "xterm", "x-terminal-emulator"],
+    "bash": ["cutefish-terminal.desktop", "cutefish-terminal", "org.kde.konsole.desktop", "konsole", "alacritty", "gnome-terminal", "xterm", "x-terminal-emulator"],
+    "commandprompt": ["cutefish-terminal.desktop", "cutefish-terminal", "org.kde.konsole.desktop", "konsole", "alacritty", "gnome-terminal", "xterm", "x-terminal-emulator"],
+    "settings": ["cutefish-settings.desktop", "systemsettings.desktop", "org.kde.systemsettings.desktop", "org.kde.plasma.settings.open.desktop"],
+    "systemsettings": ["cutefish-settings.desktop", "systemsettings.desktop", "org.kde.systemsettings.desktop", "org.kde.plasma.settings.open.desktop"],
+    "preferences": ["cutefish-settings.desktop", "systemsettings.desktop", "org.kde.systemsettings.desktop", "org.kde.plasma.settings.open.desktop"],
+    "controlpanel": ["cutefish-settings.desktop", "systemsettings.desktop", "org.kde.systemsettings.desktop", "org.kde.plasma.settings.open.desktop"],
+    "editor": ["cutefish-texteditor.desktop", "cutefish-text-editor.desktop", "org.kde.kate.desktop", "org.kde.kwrite.desktop"],
+    "texteditor": ["cutefish-texteditor.desktop", "cutefish-text-editor.desktop", "org.kde.kate.desktop", "org.kde.kwrite.desktop"],
+    "notepad": ["cutefish-texteditor.desktop", "cutefish-text-editor.desktop", "org.kde.kate.desktop", "org.kde.kwrite.desktop"],
+    "monitor": ["cutefish-system-monitor.desktop", "cutefish-systemmonitor.desktop", "org.kde.systemmonitor.desktop"],
+    "systemmonitor": ["cutefish-system-monitor.desktop", "cutefish-systemmonitor.desktop", "org.kde.systemmonitor.desktop"],
+    "taskmanager": ["cutefish-system-monitor.desktop", "cutefish-systemmonitor.desktop", "org.kde.systemmonitor.desktop"],
+    "calculator": ["cutefish-calculator.desktop", "cutefish-calculator"],
+    "calc": ["cutefish-calculator.desktop", "cutefish-calculator"],
+    "calendar": ["cutefish-calendar.desktop", "cutefish-calendar"],
+    "clock": ["cutefish-clock.desktop", "cutefish-clock"],
+    "video": ["cutefish-videoplayer.desktop", "cutefish-video-player.desktop"],
+    "videoplayer": ["cutefish-videoplayer.desktop", "cutefish-video-player.desktop"],
+    "player": ["cutefish-videoplayer.desktop", "cutefish-video-player.desktop"],
+    "summon": ["odyssey-summon.desktop"],
+    "chat": ["odyssey-chat.desktop"],
+    "assistant": ["odyssey-chat.desktop"],
+    "odyssey": ["odyssey-chat.desktop"],
+    "odysseychat": ["odyssey-chat.desktop"],
+    "odysseyassistant": ["odyssey-chat.desktop"],
+    "store": ["odyssey-store.desktop"],
+    "appstore": ["odyssey-store.desktop"],
+    "softwarecenter": ["odyssey-store.desktop"],
+    "software": ["odyssey-store.desktop"],
+    "odysseystore": ["odyssey-store.desktop"],
+    "browser": ["org.gnome.Epiphany.desktop", "epiphany.desktop", "epiphany", "chromium.desktop", "firefox.desktop", "firefox_firefox.desktop", "google-chrome.desktop", "org.kde.falkon.desktop"],
+    "web": ["org.gnome.Epiphany.desktop", "epiphany.desktop", "epiphany", "chromium.desktop", "firefox.desktop", "firefox_firefox.desktop", "google-chrome.desktop", "org.kde.falkon.desktop"],
+    "webbrowser": ["org.gnome.Epiphany.desktop", "epiphany.desktop", "epiphany", "chromium.desktop", "firefox.desktop", "firefox_firefox.desktop", "google-chrome.desktop", "org.kde.falkon.desktop"],
+    "android": ["odyssey-android.desktop", "Waydroid.desktop", "waydroid.desktop"],
+    "waydroid": ["odyssey-android.desktop", "Waydroid.desktop", "waydroid.desktop"],
+}
+
+_PROTECTED_BINARIES = {
+    "plasmashell",
+    "cutefish-compositor",
+    "cutefish-core",
+    "cutefish-services",
+    "cutefish-dm",
+    "cutefish-dock",
+    "cutefish-statusbar",
+    "cutefish-session",
+    "cutefish-shell",
+    "cutefish-launcher",
+    "cutefish-settings-daemon",
+    "xwayland",
+    "pipewire",
+    "wireplumber",
+    "kwin_x11",
+    "kwin_wayland",
+    "systemd",
+    "sshd",
+    "xorg",
+    "sddm",
+    "dbus-daemon",
+    "odyssey-daemon",
+    "python3",
+    "bash",
+    "sh",
+}
+
+
+@dataclass
+class DesktopApp:
+    """Parsed freedesktop .desktop application entry."""
+
+    desktop_id: str
+    stem: str
+    name: str
+    generic_name: str
+    keywords: List[str]
+    exec_cmd: List[str]
+    binary: str
+    no_display: bool
+    terminal: bool
+    path: Path
+
+
+def _normalize_compact(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", value.lower())
+
+
+def _extract_binary(exec_cmd: List[str]) -> str:
+    """Return executable basename, skipping leading `env` and KEY=VAL assignments."""
+    idx = 0
+    if exec_cmd and Path(exec_cmd[0]).name == "env":
+        idx = 1
+        while idx < len(exec_cmd) and "=" in exec_cmd[idx] and not exec_cmd[idx].startswith("-"):
+            idx += 1
+    if idx < len(exec_cmd):
+        return Path(exec_cmd[idx]).name
+    return Path(exec_cmd[0]).name if exec_cmd else ""
+
+
+def _parse_desktop_file(path: Path) -> Optional[DesktopApp]:
+    """Parse the [Desktop Entry] section of a .desktop file."""
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+
+    in_entry = False
+    fields: Dict[str, str] = {}
+    for raw_line in lines:
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            if line == "[Desktop Entry]":
+                in_entry = True
+                continue
+            if in_entry:
+                break
+            continue
+        if not in_entry or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        # Ignore localized keys such as Name[fr]
+        if "[" in key:
+            continue
+        fields[key] = value.strip()
+
+    if fields.get("Type", "") != "Application":
+        return None
+    if fields.get("Hidden", "").lower() == "true":
+        return None
+
+    exec_raw = fields.get("Exec", "").strip()
+    if not exec_raw:
+        return None
+    try:
+        tokens = shlex.split(exec_raw)
+    except ValueError:
+        return None
+
+    exec_cmd: List[str] = []
+    for tok in tokens:
+        if _FIELD_CODE_RE.match(tok):
+            continue
+        cleaned = _INLINE_FIELD_CODE_RE.sub("", tok).strip()
+        if cleaned:
+            exec_cmd.append(cleaned)
+    if not exec_cmd:
+        return None
+
+    binary = _extract_binary(exec_cmd)
+    if not binary:
+        return None
+
+    keywords_raw = fields.get("Keywords", "")
+    keywords = [kw.strip().lower() for kw in keywords_raw.split(";") if kw.strip()]
+    return DesktopApp(
+        desktop_id=path.name,
+        stem=path.stem,
+        name=fields.get("Name", path.stem),
+        generic_name=fields.get("GenericName", ""),
+        keywords=keywords,
+        exec_cmd=exec_cmd,
+        binary=binary,
+        no_display=fields.get("NoDisplay", "").lower() == "true",
+        terminal=fields.get("Terminal", "").lower() == "true",
+        path=path,
+    )
+
+
+def _discover_desktop_apps(apps_dirs: Optional[List[Path]] = None) -> List[DesktopApp]:
+    """Discover installed .desktop applications; user directory entries override system entries."""
+    dirs = apps_dirs or [
+        Path("/usr/share/applications"),
+        Path.home() / ".local/share/applications",
+    ]
+    by_id: Dict[str, DesktopApp] = {}
+    for app_dir in dirs:
+        if not app_dir.exists():
+            continue
+        for desktop in sorted(app_dir.glob("*.desktop")):
+            parsed = _parse_desktop_file(desktop)
+            if parsed is not None:
+                by_id[parsed.desktop_id] = parsed
+    return sorted(by_id.values(), key=lambda app: app.desktop_id)
+
+
+def _is_visible_app(app: DesktopApp) -> bool:
+    return not app.no_display and not app.stem.lower().startswith("kcm_")
+
+
+def _resolve_app(query: str, apps: Optional[List[DesktopApp]] = None) -> Optional[DesktopApp]:
+    """Resolve an application name, generic name, alias, or .desktop ID to a DesktopApp."""
+    cleaned = query.strip()
+    if not cleaned:
+        return None
+    q_lower = cleaned.lower()
+    q_compact = _normalize_compact(cleaned)
+    discovered = _discover_desktop_apps() if apps is None else apps
+
+    # Tier 1: exact desktop_id or stem match (even if no_display=True for explicit IDs).
+    for app in discovered:
+        if q_lower in {app.desktop_id.lower(), app.stem.lower()}:
+            return app
+
+    visible = [app for app in discovered if _is_visible_app(app)]
+    visible_non_term = [app for app in visible if not app.terminal]
+    search_pool = visible_non_term or visible
+
+    # Tier 2: exact match on name, binary, or generic_name among visible apps.
+    for app in search_pool:
+        candidates = {
+            app.name.lower(),
+            _normalize_compact(app.name),
+            app.binary.lower(),
+            app.generic_name.lower(),
+            _normalize_compact(app.generic_name),
+        }
+        candidates.discard("")
+        if q_lower in candidates or (q_compact and q_compact in candidates):
+            return app
+
+    # Tier 3: alias lookup against installed desktop entries.
+    alias_candidates = _APP_ALIASES.get(q_compact, [])
+    for candidate in alias_candidates:
+        cand_lower = candidate.lower()
+        for app in discovered:
+            if cand_lower in {app.desktop_id.lower(), app.stem.lower(), app.binary.lower()}:
+                return app
+
+    # Tier 4: exact keyword match among visible non-terminal apps.
+    for app in search_pool:
+        kw_compact = {_normalize_compact(kw) for kw in app.keywords}
+        if q_lower in app.keywords or (q_compact and q_compact in kw_compact):
+            return app
+
+    # Tier 5: substring match on name, generic_name, stem, or binary (prefer shorter matches).
+    matches: List[tuple] = []
+    for app in search_pool:
+        fields = [app.name, app.generic_name, app.stem, app.binary]
+        for field in fields:
+            f_lower = field.lower()
+            f_compact = _normalize_compact(field)
+            if (q_lower and q_lower in f_lower) or (q_compact and q_compact in f_compact):
+                matches.append((len(f_lower), app))
+                break
+    if matches:
+        matches.sort(key=lambda item: (item[0], item[1].desktop_id))
+        return matches[0][1]
+
+    # Fallback: check alias binaries or query itself on PATH.
+    bin_candidates = [*alias_candidates, cleaned]
+    for candidate in bin_candidates:
+        if candidate.endswith(".desktop"):
+            continue
+        if not re.fullmatch(r"[A-Za-z0-9._+-]+", candidate):
+            continue
+        if shutil.which(candidate) is not None:
+            return DesktopApp(
+                desktop_id=candidate,
+                stem=candidate,
+                name=candidate,
+                generic_name="",
+                keywords=[],
+                exec_cmd=[candidate],
+                binary=Path(candidate).name,
+                no_display=False,
+                terminal=False,
+                path=Path(candidate),
+            )
+    return None
+
+
+def _launch_detached(cmd: List[str], dry_run: bool) -> Dict[str, Any]:
+    """Launch a desktop GUI application detached without blocking the daemon."""
+    if dry_run:
+        return {"executed": False, "dry_run": True, "command": cmd}
+    exe = cmd[0]
+    exe_exists = Path(exe).is_file() if Path(exe).is_absolute() else shutil.which(exe) is not None
+    if not exe_exists:
+        return {"executed": False, "command": cmd, "error": f"Executable not found: {exe}"}
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            start_new_session=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError as exc:
+        return {"executed": False, "command": cmd, "error": str(exc)}
+
+    try:
+        proc.wait(timeout=0.15)
+    except subprocess.TimeoutExpired:
+        return {"executed": True, "pid": proc.pid, "command": cmd}
+
+    if proc.returncode == 0:
+        return {"executed": True, "pid": proc.pid, "returncode": 0, "command": cmd}
+    return {
+        "executed": False,
+        "returncode": proc.returncode,
+        "command": cmd,
+        "error": f"Exited immediately with code {proc.returncode}",
+    }
+
+
+@dataclass
+class ToolDefinition:
+    """OpenAI-compatible tool specification plus risk level and handler."""
+
+    name: str
+    description: str
+    risk_level: RiskLevel
+    parameters: Dict[str, Any]
+    handler: Callable[[Dict[str, Any], bool], Dict[str, Any]]
+
+    def to_openai_schema(self) -> Dict[str, Any]:
+        return {
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": self.description,
+                "parameters": self.parameters,
+            },
+        }
+
+
+def _run_command(cmd: List[str], dry_run: bool, timeout: int = 10) -> Dict[str, Any]:
+    if dry_run or shutil.which(cmd[0]) is None:
+        return {"executed": False, "dry_run": True, "command": cmd}
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+    return {
+        "executed": proc.returncode == 0,
+        "returncode": proc.returncode,
+        "stdout": proc.stdout.strip(),
+        "stderr": proc.stderr.strip(),
+    }
+
+
+def _is_cutefish_session(dry_run: bool) -> bool:
+    desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").strip().lower()
+    if "cutefish" in desktop:
+        return True
+    if not dry_run and (Path.home() / ".config/cutefish/services.conf").exists():
+        return True
+    if not dry_run and shutil.which("busctl") is not None:
+        probe = _run_command(["busctl", "--user", "status", "org.cutefish.Services"], dry_run=False, timeout=3)
+        return bool(probe.get("executed"))
+    return False
+
+
+def _handle_set_dark_mode(args: Dict[str, Any], dry_run: bool) -> Dict[str, Any]:
+    enabled = bool(args.get("enabled", True))
+    bool_str = "true" if enabled else "false"
+    if _is_cutefish_session(dry_run):
+        theme = "CutefishDark" if enabled else "CutefishLight"
+        icon_theme = "Cutefish"
+        cmd = [
+            "busctl",
+            "--user",
+            "call",
+            "org.cutefish.Services",
+            "/org/cutefish/Services/Appearance",
+            "org.cutefish.Services.Appearance",
+            "setDarkMode",
+            "b",
+            bool_str,
+        ]
+        result = _run_command(cmd, dry_run=dry_run)
+        if not dry_run and not result.get("executed"):
+            # Fallback to gdbus or qdbus6 if busctl is unavailable
+            if shutil.which("gdbus") is not None:
+                result = _run_command(
+                    [
+                        "gdbus",
+                        "call",
+                        "--session",
+                        "--dest",
+                        "org.cutefish.Services",
+                        "--object-path",
+                        "/org/cutefish/Services/Appearance",
+                        "--method",
+                        "org.cutefish.Services.Appearance.setDarkMode",
+                        bool_str,
+                    ],
+                    dry_run=False,
+                )
+            elif shutil.which("qdbus6") is not None:
+                result = _run_command(
+                    [
+                        "qdbus6",
+                        "org.cutefish.Services",
+                        "/org/cutefish/Services/Appearance",
+                        "org.cutefish.Services.Appearance.setDarkMode",
+                        bool_str,
+                    ],
+                    dry_run=False,
+                )
+        return {
+            "dark_mode": enabled,
+            "theme": theme,
+            "icon_theme": icon_theme,
+            **result,
+        }
+
+    theme = "BreezeDark" if enabled else "BreezeLight"
+    desktop_theme = "breeze-dark" if enabled else "breeze-light"
+    icon_theme = "Papirus-Dark" if enabled else "Papirus-Light"
+    result = _run_command(["plasma-apply-colorscheme", theme], dry_run=dry_run)
+    if result.get("executed"):
+        if shutil.which("plasma-apply-desktoptheme") is not None:
+            _run_command(["plasma-apply-desktoptheme", desktop_theme], dry_run=dry_run)
+        _run_command(
+            ["kwriteconfig5", "--file", "kdeglobals", "--group", "Icons", "--key", "Theme", icon_theme],
+            dry_run=dry_run,
+        )
+    return {
+        "dark_mode": enabled,
+        "theme": theme,
+        "desktop_theme": desktop_theme,
+        "icon_theme": icon_theme,
+        **result,
+    }
+
+
+def set_accent_color(accent_index: int, dry_run: bool = False) -> Dict[str, Any]:
+    """Set Cutefish 1.0 appearance accent color index (0-6) via D-Bus."""
+    idx = max(0, min(6, int(accent_index)))
+    if _is_cutefish_session(dry_run):
+        cmd = [
+            "busctl",
+            "--user",
+            "call",
+            "org.cutefish.Services",
+            "/org/cutefish/Services/Appearance",
+            "org.cutefish.Services.Appearance",
+            "setAccentColor",
+            "i",
+            str(idx),
+        ]
+        result = _run_command(cmd, dry_run=dry_run)
+        if not dry_run and not result.get("executed") and shutil.which("gdbus") is not None:
+            result = _run_command(
+                [
+                    "gdbus",
+                    "call",
+                    "--session",
+                    "--dest",
+                    "org.cutefish.Services",
+                    "--object-path",
+                    "/org/cutefish/Services/Appearance",
+                    "--method",
+                    "org.cutefish.Services.Appearance.setAccentColor",
+                    str(idx),
+                ],
+                dry_run=False,
+            )
+        return {"accent_index": idx, **result}
+    return {"accent_index": idx, "executed": False, "dry_run": dry_run}
+
+
+def _handle_set_brightness(args: Dict[str, Any], dry_run: bool) -> Dict[str, Any]:
+    percent = max(5, min(100, int(args.get("percent", 70))))
+    if _is_cutefish_session(dry_run):
+        result = _run_command(
+            [
+                "busctl",
+                "--user",
+                "call",
+                "org.cutefish.Services",
+                "/org/cutefish/Services/Brightness",
+                "org.cutefish.Services.Brightness",
+                "setValue",
+                "i",
+                str(percent),
+            ],
+            dry_run=dry_run,
+        )
+        if dry_run or result.get("executed"):
+            return {"brightness_percent": percent, **result}
+    result = _run_command(["brightnessctl", "set", f"{percent}%"], dry_run=dry_run)
+    return {"brightness_percent": percent, **result}
+
+
+def _handle_open_app(args: Dict[str, Any], dry_run: bool) -> Dict[str, Any]:
+    app_name = str(args.get("app_name", "")).strip()
+    if not app_name:
+        return {"ok": False, "executed": False, "error": "app_name is required"}
+    app = _resolve_app(app_name)
+    if app is None:
+        return {
+            "app_name": app_name,
+            "executed": False,
+            "error": f"Could not find an installed application matching '{app_name}'.",
+        }
+    result = _launch_detached(app.exec_cmd, dry_run=dry_run)
+    return {
+        "app_name": app_name,
+        "resolved_name": app.name,
+        "desktop_id": app.desktop_id,
+        **result,
+    }
+
+
+def _close_cutefish_filemanager(dry_run: bool) -> Dict[str, Any]:
+    """Close windowed Cutefish File Manager instances without killing `--desktop`/`--daemon`."""
+    pattern = r"(^|/)cutefish-filemanager( |$)"
+    if dry_run or shutil.which("pgrep") is None:
+        return {"executed": False, "dry_run": True, "command": ["pgrep", "-a", "-f", pattern]}
+    proc = subprocess.run(
+        ["pgrep", "-a", "-f", pattern],
+        capture_output=True,
+        text=True,
+        timeout=5,
+        check=False,
+    )
+    closed_pids: List[int] = []
+    for line in proc.stdout.splitlines():
+        if "--desktop" in line or "--daemon" in line:
+            continue
+        parts = line.strip().split(None, 1)
+        if not parts:
+            continue
+        try:
+            pid = int(parts[0])
+        except ValueError:
+            continue
+        if pid == os.getpid():
+            continue
+        try:
+            os.kill(pid, signal.SIGTERM)
+            closed_pids.append(pid)
+        except OSError:
+            pass
+    if not closed_pids:
+        return {
+            "executed": False,
+            "returncode": 1,
+            "error": "Cutefish File Manager is not currently running.",
+        }
+    return {"executed": True, "returncode": 0, "pids": closed_pids}
+
+
+def _handle_close_app(args: Dict[str, Any], dry_run: bool) -> Dict[str, Any]:
+    app_name = str(args.get("app_name", "")).strip()
+    if not app_name:
+        return {"ok": False, "executed": False, "error": "app_name is required"}
+    app = _resolve_app(app_name)
+    if app is None:
+        return {
+            "app_name": app_name,
+            "executed": False,
+            "error": f"Could not find an application matching '{app_name}'.",
+        }
+    if app.binary == "cutefish-filemanager":
+        result = _close_cutefish_filemanager(dry_run=dry_run)
+        return {
+            "app_name": app_name,
+            "resolved_name": app.name,
+            "desktop_id": app.desktop_id,
+            **result,
+        }
+    if app.binary in {"qmlscene", "qml6", "qml", "odyssey-qml", "odyssey-qml.sh"} and len(app.exec_cmd) >= 2:
+        script = app.exec_cmd[-1]
+        pattern = f"[q]ml.*{re.escape(script)}"
+        cmd = ["pkill", "-TERM", "-f", pattern]
+    elif app.binary.lower() in _PROTECTED_BINARIES:
+        return {
+            "app_name": app_name,
+            "resolved_name": app.name,
+            "executed": False,
+            "error": f"Refusing to close protected system process '{app.binary}'.",
+        }
+    elif len(app.binary) > 15:
+        # Linux pkill -x matches 15-char kernel comm names; match full binary token via -f instead.
+        cmd = ["pkill", "-TERM", "-f", f"(^|/){re.escape(app.binary)}( |$)"]
+    else:
+        cmd = ["pkill", "-TERM", "-x", app.binary]
+
+    result = _run_command(cmd, dry_run=dry_run)
+    if not dry_run and result.get("returncode") == 1:
+        return {
+            "app_name": app_name,
+            "resolved_name": app.name,
+            "desktop_id": app.desktop_id,
+            **result,
+            "executed": False,
+            "error": f"{app.name} is not currently running.",
+        }
+    return {
+        "app_name": app_name,
+        "resolved_name": app.name,
+        "desktop_id": app.desktop_id,
+        **result,
+    }
+
+
+def _handle_search_files(args: Dict[str, Any], dry_run: bool) -> Dict[str, Any]:
+    query = str(args.get("query", "")).strip()
+    search_root = Path(args.get("directory") or Path.home()).expanduser()
+    if not query:
+        return {"matches": [], "error": "query is required"}
+    if dry_run or not search_root.exists():
+        return {"query": query, "directory": str(search_root), "matches": [], "dry_run": dry_run}
+    matches: List[str] = []
+    lowered = query.lower()
+    for path in search_root.rglob("*"):
+        if lowered in path.name.lower():
+            matches.append(str(path))
+            if len(matches) >= 20:
+                break
+    return {"query": query, "directory": str(search_root), "matches": matches}
+
+
+def _handle_set_timer(args: Dict[str, Any], dry_run: bool) -> Dict[str, Any]:
+    minutes = max(1, min(1440, int(args.get("minutes", 5))))
+    label = str(args.get("label", "Odyssey Timer")).strip() or "Odyssey Timer"
+    seconds = minutes * 60
+    cmd = ["systemd-run", "--user", f"--on-active={seconds}s", "notify-send", "Odyssey Timer", label]
+    result = _run_command(cmd, dry_run=dry_run)
+    return {"minutes": minutes, "label": label, **result}
+
+
+def _handle_rewrite_text(args: Dict[str, Any], dry_run: bool) -> Dict[str, Any]:
+    text = str(args.get("text", ""))
+    style = str(args.get("style", "clear"))
+    return {"style": style, "original_length": len(text), "dry_run": dry_run}
+
+
+def _handle_toggle_wifi(args: Dict[str, Any], dry_run: bool) -> Dict[str, Any]:
+    enabled = bool(args.get("enabled", True))
+    state_arg = "on" if enabled else "off"
+    result = _run_command(["nmcli", "radio", "wifi", state_arg], dry_run=dry_run)
+    return {"wifi_enabled": enabled, **result}
+
+
+def _handle_get_recent_files(args: Dict[str, Any], dry_run: bool) -> Dict[str, Any]:
+    limit = max(1, min(30, int(args.get("limit", 10))))
+    xbel_path = Path.home() / ".local/share/recently-used.xbel"
+    if not dry_run and xbel_path.exists():
+        try:
+            tree = ET.parse(str(xbel_path))
+            files = [
+                elem.attrib.get("href", "")
+                for elem in tree.getroot().findall(".//bookmark")
+                if elem.attrib.get("href")
+            ]
+            return {"files": files[-limit:][::-1], "source": str(xbel_path)}
+        except ET.ParseError:
+            pass
+
+    home = Path.home()
+    if dry_run or not home.exists():
+        return {"files": [], "dry_run": dry_run}
+    candidates = [p for p in home.iterdir() if p.is_file() and not p.name.startswith(".")]
+    candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    return {"files": [str(p) for p in candidates[:limit]], "source": str(home)}
+
+
+def _handle_list_apps(args: Dict[str, Any], dry_run: bool) -> Dict[str, Any]:
+    query = str(args.get("query", "")).strip().lower()
+    apps: List[Dict[str, str]] = []
+    if not dry_run:
+        for app in _discover_desktop_apps():
+            if not _is_visible_app(app):
+                continue
+            searchable = " ".join([app.desktop_id, app.name, app.generic_name, " ".join(app.keywords)]).lower()
+            if query and query not in searchable:
+                continue
+            apps.append({"id": app.desktop_id, "name": app.name, "generic_name": app.generic_name})
+            if len(apps) >= 25:
+                break
+    return {"query": query, "apps": apps, "dry_run": dry_run}
+
+
+_PACKAGE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.+:_-]{0,127}$")
+
+_ICON_SEARCH_DIRS = (
+    Path("/usr/share/icons/hicolor/scalable/apps"),
+    Path("/usr/share/icons/hicolor/128x128/apps"),
+    Path("/usr/share/icons/hicolor/64x64/apps"),
+    Path("/usr/share/icons/hicolor/48x48/apps"),
+    Path("/usr/share/pixmaps"),
+    Path("/var/lib/flatpak/exports/share/icons/hicolor/scalable/apps"),
+    Path("/var/lib/flatpak/exports/share/icons/hicolor/128x128/apps"),
+    Path("/var/lib/flatpak/exports/share/icons/hicolor/64x64/apps"),
+    Path.home() / ".local/share/flatpak/exports/share/icons/hicolor/scalable/apps",
+    Path.home() / ".local/share/flatpak/exports/share/icons/hicolor/128x128/apps",
+)
+
+
+def resolve_package_icon(package_name: str, app_name: str = "") -> str:
+    """Resolve an icon path as a file:// URL from standard Linux/Flatpak icon directories."""
+    candidates: List[str] = []
+    for raw in (package_name, app_name):
+        cleaned = (raw or "").strip()
+        if not cleaned:
+            continue
+        candidates.append(cleaned)
+        lowered = cleaned.lower()
+        if lowered not in candidates:
+            candidates.append(lowered)
+        short = lowered.split(".")[-1]
+        if short and short not in candidates:
+            candidates.append(short)
+        hyphen = lowered.replace(" ", "-")
+        if hyphen and hyphen not in candidates:
+            candidates.append(hyphen)
+
+    for icon_dir in _ICON_SEARCH_DIRS:
+        if not icon_dir.exists():
+            continue
+        for stem in candidates:
+            for ext in (".svg", ".png", ".xpm"):
+                candidate = icon_dir / f"{stem}{ext}"
+                if candidate.is_file():
+                    return candidate.as_uri()
+    return ""
+
+
+def list_installed_packages(dry_run: bool = False) -> Dict[str, Any]:
+    """List installed Debian APT packages and Flatpak application IDs."""
+    if dry_run:
+        return {"apt": [], "flatpak": [], "dry_run": True}
+
+    apt_pkgs: List[str] = []
+    if shutil.which("dpkg-query") is not None:
+        proc = _run_command(["dpkg-query", "-W", "-f=${Package}\n"], dry_run=False, timeout=15)
+        if proc.get("executed") and proc.get("stdout"):
+            apt_pkgs = [line.strip() for line in str(proc["stdout"]).splitlines() if line.strip()]
+
+    flatpak_apps: List[str] = []
+    if shutil.which("flatpak") is not None:
+        proc = _run_command(["flatpak", "list", "--app", "--columns=application"], dry_run=False, timeout=10)
+        if proc.get("executed") and proc.get("stdout"):
+            flatpak_apps = [
+                line.strip()
+                for line in str(proc["stdout"]).splitlines()
+                if line.strip() and line.strip().lower() != "application id"
+            ]
+
+    return {"apt": apt_pkgs, "flatpak": flatpak_apps, "dry_run": False}
+
+
+def capture_screen(dry_run: bool = False) -> Dict[str, Any]:
+    """Capture a temporary desktop screenshot via Cutefish Screenshot and optional OCR."""
+    if dry_run:
+        return {
+            "ok": True,
+            "dry_run": True,
+            "image_base64": "",
+            "ocr_text": "[dry-run screen capture]",
+            "method": "dry_run",
+        }
+
+    tmp_fd, tmp_name = tempfile.mkstemp(prefix="odyssey-screen-", suffix=".png")
+    os.close(tmp_fd)
+    tmp_path = Path(tmp_name)
+    try:
+        method = ""
+        captured = False
+        if shutil.which("cutefish-screenshot") is not None:
+            proc = _run_command(["cutefish-screenshot", str(tmp_path)], dry_run=False, timeout=15)
+            captured = bool(proc.get("executed")) and tmp_path.exists() and tmp_path.stat().st_size > 0
+            method = "cutefish-screenshot"
+
+        if not captured and shutil.which("gdbus") is not None:
+            proc = _run_command(
+                [
+                    "gdbus",
+                    "call",
+                    "--session",
+                    "--dest",
+                    "org.cutefish.Screenshot",
+                    "--object-path",
+                    "/Screenshot",
+                    "--method",
+                    "org.cutefish.Screenshot.captureOutput",
+                    str(tmp_path),
+                ],
+                dry_run=False,
+                timeout=15,
+            )
+            captured = bool(proc.get("executed")) and tmp_path.exists() and tmp_path.stat().st_size > 0
+            method = "org.cutefish.Screenshot"
+
+        if not captured:
+            return {
+                "ok": False,
+                "dry_run": False,
+                "image_base64": "",
+                "ocr_text": "",
+                "error": "Screen capture failed (cutefish-screenshot unavailable or denied).",
+            }
+
+        raw_bytes = tmp_path.read_bytes()
+        b64 = base64.b64encode(raw_bytes).decode("ascii")
+        ocr_text = ""
+        if shutil.which("tesseract") is not None:
+            ocr_proc = _run_command(["tesseract", str(tmp_path), "stdout", "--psm", "6"], dry_run=False, timeout=15)
+            if ocr_proc.get("executed"):
+                ocr_text = str(ocr_proc.get("stdout") or "").strip()
+
+        return {
+            "ok": True,
+            "dry_run": False,
+            "image_base64": b64,
+            "ocr_text": ocr_text,
+            "method": method,
+        }
+    finally:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def search_packages(
+    query: str,
+    source: str = "all",
+    limit: int = 25,
+    dry_run: bool = False,
+) -> Dict[str, Any]:
+    """Search Ubuntu APT and/or Flathub repositories cleanly via stdlib subprocess."""
+    cleaned = query.strip()
+    norm_source = source.strip().lower() if source else "all"
+    if norm_source not in {"all", "apt", "flatpak"}:
+        norm_source = "all"
+    if not cleaned:
+        return {"query": "", "source": norm_source, "packages": [], "dry_run": dry_run}
+    if dry_run:
+        return {"query": cleaned, "source": norm_source, "packages": [], "dry_run": True}
+
+    packages: List[Dict[str, str]] = []
+    if norm_source in {"all", "apt"} and shutil.which("apt-cache") is not None:
+        proc = _run_command(["apt-cache", "search", "--", cleaned], dry_run=False, timeout=10)
+        if proc.get("executed") and proc.get("stdout"):
+            for line in str(proc["stdout"]).splitlines():
+                if " - " not in line:
+                    continue
+                pkg_name, summary = line.split(" - ", 1)
+                packages.append(
+                    {
+                        "name": pkg_name.strip(),
+                        "package_name": pkg_name.strip(),
+                        "source": "apt",
+                        "summary": summary.strip(),
+                        "icon": resolve_package_icon(pkg_name.strip(), pkg_name.strip()),
+                    }
+                )
+                if len(packages) >= limit:
+                    break
+
+    if len(packages) < limit and norm_source in {"all", "flatpak"} and shutil.which("flatpak") is not None:
+        proc = _run_command(
+            ["flatpak", "search", "--columns=name,application,description", cleaned],
+            dry_run=False,
+            timeout=12,
+        )
+        if proc.get("executed") and proc.get("stdout"):
+            for line in str(proc["stdout"]).splitlines():
+                parts = line.split("\t")
+                if len(parts) < 2:
+                    continue
+                display_name = parts[0].strip()
+                app_id = parts[1].strip()
+                desc = parts[2].strip() if len(parts) > 2 else ""
+                if not app_id or app_id.lower() == "application id":
+                    continue
+                packages.append(
+                    {
+                        "name": display_name or app_id,
+                        "package_name": app_id,
+                        "source": "flatpak",
+                        "summary": desc,
+                        "icon": resolve_package_icon(app_id, display_name),
+                    }
+                )
+                if len(packages) >= limit:
+                    break
+
+    return {"query": cleaned, "source": norm_source, "packages": packages[:limit], "dry_run": False}
+
+
+def _handle_install_package(args: Dict[str, Any], dry_run: bool) -> Dict[str, Any]:
+    pkg = str(args.get("package_name", "")).strip()
+    source = str(args.get("source", "")).strip().lower()
+    if not pkg or not _PACKAGE_NAME_RE.fullmatch(pkg):
+        return {
+            "package_name": pkg,
+            "source": source,
+            "executed": False,
+            "error": f"Invalid package name '{pkg}'.",
+        }
+    if source not in {"apt", "flatpak"}:
+        return {
+            "package_name": pkg,
+            "source": source,
+            "executed": False,
+            "error": f"Unsupported package source '{source}'.",
+        }
+    if dry_run:
+        return {
+            "package_name": pkg,
+            "source": source,
+            "queued": True,
+            "dry_run": True,
+        }
+
+    if source == "flatpak":
+        cmd = ["flatpak", "install", "-y", "--noninteractive", "flathub", pkg]
+    else:
+        if shutil.which("sudo") is not None:
+            cmd = ["sudo", "-n", "apt-get", "install", "-y", pkg]
+        else:
+            cmd = ["pkexec", "apt-get", "install", "-y", pkg]
+
+    result = _run_command(cmd, dry_run=False, timeout=180)
+    return {"package_name": pkg, "source": source, **result}
+
+
+def summarize_tool_results(tool_results: List[Dict[str, Any]]) -> str:
+    """Synthesize a concise human-readable reply when the model returns tool calls with empty text."""
+    if not tool_results:
+        return ""
+    parts: List[str] = []
+    for item in tool_results:
+        tool = str(item.get("tool", "action"))
+        status = str(item.get("status", ""))
+        output = item.get("output") or {}
+        failed_live = output.get("executed") is False and not output.get("dry_run")
+        if status == "confirmation_required":
+            parts.append(f"Confirmation required before running {tool}.")
+        elif status == "blocked":
+            parts.append(f"Blocked {tool}: {item.get('reason', 'not allowed')}.")
+        elif tool == "set_dark_mode":
+            if failed_live:
+                parts.append(
+                    f"Failed to run {tool}: {output.get('stderr') or output.get('error') or 'command failed'}."
+                )
+            else:
+                mode = "dark" if output.get("dark_mode") else "light"
+                parts.append(f"Switched to {mode} mode.")
+        elif tool == "set_brightness":
+            if failed_live:
+                parts.append(
+                    f"Failed to run {tool}: {output.get('stderr') or output.get('error') or 'command failed'}."
+                )
+            else:
+                parts.append(f"Set brightness to {output.get('brightness_percent')}%.")
+        elif tool == "set_timer":
+            if failed_live:
+                parts.append(
+                    f"Failed to run {tool}: {output.get('stderr') or output.get('error') or 'command failed'}."
+                )
+            else:
+                parts.append(f"Set timer for {output.get('minutes')} minute(s) ({output.get('label')}).")
+        elif tool == "open_app":
+            if failed_live:
+                parts.append(
+                    f"Couldn't open {output.get('app_name')}: {output.get('error') or 'launch failed'}."
+                )
+            else:
+                label = output.get("resolved_name") or output.get("app_name")
+                parts.append(f"Opened {label}.")
+        elif tool == "close_app":
+            if failed_live:
+                label = output.get("resolved_name") or output.get("app_name")
+                parts.append(f"Couldn't close {label}: {output.get('error') or 'not running'}.")
+            else:
+                label = output.get("resolved_name") or output.get("app_name")
+                parts.append(f"Closed {label}.")
+        elif tool == "search_files":
+            count = len(output.get("matches") or [])
+            parts.append(f"Found {count} matching file(s) for '{output.get('query')}'.")
+        elif tool == "get_recent_files":
+            count = len(output.get("files") or [])
+            parts.append(f"Found {count} recent file(s).")
+        elif tool == "list_apps":
+            count = len(output.get("apps") or [])
+            parts.append(f"Found {count} matching app(s).")
+        elif tool == "toggle_wifi":
+            if failed_live:
+                parts.append(
+                    f"Failed to run {tool}: {output.get('stderr') or output.get('error') or 'command failed'}."
+                )
+            else:
+                state = "on" if output.get("wifi_enabled") else "off"
+                parts.append(f"Turned Wi-Fi {state}.")
+        elif tool == "install_package":
+            if failed_live:
+                parts.append(
+                    f"Couldn't install {output.get('package_name')}: "
+                    f"{output.get('stderr') or output.get('error') or 'install failed'}."
+                )
+            else:
+                parts.append(f"Installed {output.get('package_name')} ({output.get('source')}).")
+        else:
+            parts.append(f"Completed {tool}.")
+    return " ".join(parts)
+
+
+class ToolRegistry:
+    """Registry of whitelisted tools exposed to the agent daemon."""
+
+    def __init__(self, tools: List[ToolDefinition]) -> None:
+        self._tools: Dict[str, ToolDefinition] = {tool.name: tool for tool in tools}
+
+    def get(self, name: str) -> ToolDefinition | None:
+        return self._tools.get(name)
+
+    def risk_map(self) -> Dict[str, RiskLevel]:
+        return {name: tool.risk_level for name, tool in self._tools.items()}
+
+    def openai_schemas(self) -> List[Dict[str, Any]]:
+        return [tool.to_openai_schema() for tool in self._tools.values()]
+
+    def list_metadata(self) -> List[Dict[str, Any]]:
+        return [
+            {
+                "name": tool.name,
+                "description": tool.description,
+                "risk_level": tool.risk_level.value,
+                "parameters": tool.parameters,
+            }
+            for tool in self._tools.values()
+        ]
+
+    def execute(self, name: str, arguments: Dict[str, Any], dry_run: bool = False) -> Dict[str, Any]:
+        tool = self._tools.get(name)
+        if tool is None:
+            raise KeyError(f"Unknown tool: {name}")
+        return tool.handler(arguments, dry_run)
+
+
+def build_default_registry() -> ToolRegistry:
+    """Create the default MVP tool registry for Odyssey OS."""
+    return ToolRegistry(
+        [
+            ToolDefinition(
+                name="set_dark_mode",
+                description="Switch desktop between dark mode and light mode.",
+                risk_level=RiskLevel.SAFE_WRITE,
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "enabled": {
+                            "type": "boolean",
+                            "description": "Use true to switch to dark mode, or false to switch back to light mode.",
+                        }
+                    },
+                    "required": ["enabled"],
+                    "additionalProperties": False,
+                },
+                handler=_handle_set_dark_mode,
+            ),
+            ToolDefinition(
+                name="set_brightness",
+                description="Set display brightness percentage (5 to 100).",
+                risk_level=RiskLevel.SAFE_WRITE,
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "percent": {"type": "integer", "minimum": 5, "maximum": 100}
+                    },
+                    "required": ["percent"],
+                    "additionalProperties": False,
+                },
+                handler=_handle_set_brightness,
+            ),
+            ToolDefinition(
+                name="open_app",
+                description=(
+                    "Launch an installed desktop application by name, generic name "
+                    "(e.g. 'file manager', 'terminal', 'settings'), or .desktop ID."
+                ),
+                risk_level=RiskLevel.SAFE_WRITE,
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "app_name": {
+                            "type": "string",
+                            "description": "Application name or generic name, e.g. 'dolphin', 'file manager', 'konsole', 'terminal'.",
+                        }
+                    },
+                    "required": ["app_name"],
+                    "additionalProperties": False,
+                },
+                handler=_handle_open_app,
+            ),
+            ToolDefinition(
+                name="close_app",
+                description=(
+                    "Close a running desktop application by name or generic name "
+                    "(e.g. 'file manager', 'dolphin', 'terminal', 'konsole')."
+                ),
+                risk_level=RiskLevel.SAFE_WRITE,
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "app_name": {
+                            "type": "string",
+                            "description": "Application name or generic name to close, e.g. 'file manager', 'dolphin', 'terminal'.",
+                        }
+                    },
+                    "required": ["app_name"],
+                    "additionalProperties": False,
+                },
+                handler=_handle_close_app,
+            ),
+            ToolDefinition(
+                name="search_files",
+                description="Search user files by filename substring.",
+                risk_level=RiskLevel.READ,
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string"},
+                        "directory": {"type": "string", "description": "Optional starting folder."}
+                    },
+                    "required": ["query"],
+                    "additionalProperties": False,
+                },
+                handler=_handle_search_files,
+            ),
+            ToolDefinition(
+                name="set_timer",
+                description="Schedule a local desktop timer notification.",
+                risk_level=RiskLevel.SAFE_WRITE,
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "minutes": {"type": "integer", "minimum": 1, "maximum": 1440},
+                        "label": {"type": "string"}
+                    },
+                    "required": ["minutes"],
+                    "additionalProperties": False,
+                },
+                handler=_handle_set_timer,
+            ),
+            ToolDefinition(
+                name="rewrite_text",
+                description=(
+                    "Rewrite existing text provided or selected by the user in a requested style "
+                    "(concise, formal, grammar). Do NOT call this to draft new emails, essays, or replies from scratch."
+                ),
+                risk_level=RiskLevel.READ,
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "text": {"type": "string"},
+                        "style": {"type": "string", "enum": ["clear", "concise", "formal", "grammar"]}
+                    },
+                    "required": ["text", "style"],
+                    "additionalProperties": False,
+                },
+                handler=_handle_rewrite_text,
+            ),
+            ToolDefinition(
+                name="install_package",
+                description="Install an application via APT or Flatpak (requires user confirmation).",
+                risk_level=RiskLevel.CONFIRM_REQUIRED,
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "package_name": {"type": "string"},
+                        "source": {"type": "string", "enum": ["apt", "flatpak"]}
+                    },
+                    "required": ["package_name", "source"],
+                    "additionalProperties": False,
+                },
+                handler=_handle_install_package,
+            ),
+            ToolDefinition(
+                name="toggle_wifi",
+                description="Turn Wi-Fi radio on or off via NetworkManager (requires user confirmation).",
+                risk_level=RiskLevel.CONFIRM_REQUIRED,
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "enabled": {"type": "boolean", "description": "True to turn Wi-Fi on, False to turn it off."}
+                    },
+                    "required": ["enabled"],
+                    "additionalProperties": False,
+                },
+                handler=_handle_toggle_wifi,
+            ),
+            ToolDefinition(
+                name="get_recent_files",
+                description=(
+                    "List recently opened or modified documents in the user's home directory "
+                    "(do NOT use for opening or closing apps)."
+                ),
+                risk_level=RiskLevel.READ,
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "limit": {"type": "integer", "minimum": 1, "maximum": 30}
+                    },
+                    "additionalProperties": False,
+                },
+                handler=_handle_get_recent_files,
+            ),
+            ToolDefinition(
+                name="list_apps",
+                description="List installed desktop applications, optionally filtered by query.",
+                risk_level=RiskLevel.READ,
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string"}
+                    },
+                    "additionalProperties": False,
+                },
+                handler=_handle_list_apps,
+            ),
+        ]
+    )

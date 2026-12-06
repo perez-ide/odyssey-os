@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Android Apps (Waydroid)
+GenericName=Android Runtime
+Comment=Run Android apps inside Cutefish Wayland
+Exec=/usr/libexec/odyssey/odyssey-waydroid-setup.sh
+Icon=android
+Categories=System;Emulator;
+StartupNotify=false
