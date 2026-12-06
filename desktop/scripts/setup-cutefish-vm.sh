@@ -121,6 +121,9 @@ gtk-update-icon-cache -f /usr/share/icons/hicolor >/dev/null 2>&1 || true
 if [[ -d /usr/share/cutefish-settings/images ]] && [[ -f "${REPO_ROOT}/desktop/icons/odyssey-settings-logo.svg" ]]; then
     install -m 0644 "${REPO_ROOT}/desktop/icons/odyssey-settings-logo.svg" /usr/share/cutefish-settings/images/logo.svg
 fi
+if [[ -x /usr/bin/cutefish-settings ]] && [[ -f "${REPO_ROOT}/desktop/scripts/patch-cutefish-about.py" ]]; then
+    python3 "${REPO_ROOT}/desktop/scripts/patch-cutefish-about.py" /usr/bin/cutefish-settings || true
+fi
 cat > /etc/os-release <<'EOF'
 PRETTY_NAME="Odyssey OS 0.2"
 NAME="Odyssey OS"

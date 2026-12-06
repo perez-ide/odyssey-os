@@ -105,6 +105,9 @@ fi
 if [[ -f "${REPO_ROOT}/desktop/icons/odyssey-settings-logo.svg" ]]; then
     cp "${REPO_ROOT}/desktop/icons/odyssey-settings-logo.svg" config/includes.chroot/usr/share/odyssey/odyssey-settings-logo.svg
 fi
+if [[ -f "${REPO_ROOT}/desktop/scripts/patch-cutefish-about.py" ]]; then
+    cp "${REPO_ROOT}/desktop/scripts/patch-cutefish-about.py" config/includes.chroot/usr/share/odyssey/patch-cutefish-about.py
+fi
 
 # Inject locally built .deb packages (odyssey-daemon, odyssey-ui, odyssey-desktop) if present.
 if compgen -G "${DIST_DIR}/odyssey-*.deb" > /dev/null; then
@@ -127,6 +130,9 @@ fi
 
 if [[ -d /usr/share/cutefish-settings/images ]] && [[ -f /usr/share/odyssey/odyssey-settings-logo.svg ]]; then
     install -m 0644 /usr/share/odyssey/odyssey-settings-logo.svg /usr/share/cutefish-settings/images/logo.svg
+fi
+if [[ -x /usr/bin/cutefish-settings ]] && [[ -f /usr/share/odyssey/patch-cutefish-about.py ]]; then
+    python3 /usr/share/odyssey/patch-cutefish-about.py /usr/bin/cutefish-settings || true
 fi
 cat > /etc/os-release <<'OSREL'
 PRETTY_NAME="Odyssey OS 0.2"
