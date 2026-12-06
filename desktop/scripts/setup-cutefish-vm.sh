@@ -70,6 +70,7 @@ apt-get install -y --no-install-recommends \
     wl-clipboard \
     libnotify-bin \
     flatpak \
+    libfuse2t64 \
     brightnessctl \
     python3 \
     jq \
@@ -149,6 +150,7 @@ chmod 0755 \
     "${REPO_ROOT}/ui/scripts/odyssey-qml.sh" \
     "${REPO_ROOT}/ui/scripts/odyssey-summon.sh" \
     "${REPO_ROOT}/ui/scripts/odyssey-setup.sh" \
+    "${REPO_ROOT}/ui/scripts/odyssey-appimage-launch.sh" \
     "${REPO_ROOT}/ui/scripts/odyssey-rewrite-hotkey.sh" \
     "${REPO_ROOT}/desktop/scripts/odyssey-waydroid-setup.sh" \
     "${REPO_ROOT}/desktop/scripts/odyssey-hotkey.py"
@@ -207,7 +209,13 @@ install -m 0755 "${REPO_ROOT}/desktop/scripts/odyssey-wine-launch.sh" /usr/libex
 install -m 0755 "${REPO_ROOT}/desktop/scripts/odyssey-waydroid-setup.sh" /usr/libexec/odyssey/odyssey-waydroid-setup.sh
 install -m 0644 "${REPO_ROOT}/desktop/applications/odyssey-wine.desktop" /usr/share/applications/odyssey-wine.desktop
 install -m 0644 "${REPO_ROOT}/desktop/applications/odyssey-android.desktop" /usr/share/applications/odyssey-android.desktop
+sed "s|^Exec=.*|Exec=${REPO_ROOT}/ui/scripts/odyssey-appimage-launch.sh %f|" \
+    "${REPO_ROOT}/desktop/applications/odyssey-appimage.desktop" > /usr/share/applications/odyssey-appimage.desktop
+chmod 0644 /usr/share/applications/odyssey-appimage.desktop
 update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+if command -v xdg-mime >/dev/null 2>&1; then
+    xdg-mime default odyssey-appimage.desktop application/x-iso9660-appimage application/vnd.appimage >/dev/null 2>&1 || true
+fi
 
 # Autostart session env importer & first-boot hardware-aware AI setup wizard
 install -d -m 0755 /etc/xdg/autostart

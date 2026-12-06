@@ -20,12 +20,14 @@ from .setup_manager import SetupManager
 from .tools import (
     _PACKAGE_NAME_RE,
     _SITE_SHORTCUTS,
+    _handle_install_appimage,
     _handle_set_dark_mode,
     ToolRegistry,
     build_default_registry,
     capture_screen,
     list_installed_packages,
     normalize_target_url,
+    run_appimage_once,
     search_packages,
     set_accent_color,
     summarize_tool_results,
@@ -94,6 +96,7 @@ _SYSTEM_KEYWORDS = (
     "netflix",
     "http",
     "read",
+    "appimage",
     ".com",
     ".org",
 )
@@ -290,6 +293,7 @@ class OdysseyAgentService:
             "source": "",
             "message": "",
         }
+        self._pending_appimage_path: str = ""
 
     def handle_chat(self, body: Dict[str, Any]) -> Dict[str, Any]:
         prompt = str(body.get("prompt", "")).strip()
@@ -590,6 +594,41 @@ class OdysseyAgentService:
             "output": output,
         }
 
+    def set_pending_appimage(self, path: str) -> Dict[str, Any]:
+        cleaned = path.strip()
+        if not cleaned:
+            raise ValueError("'path' is required")
+        self._pending_appimage_path = cleaned
+        return self.get_pending_appimage()
+
+    def get_pending_appimage(self) -> Dict[str, Any]:
+        p = self._pending_appimage_path
+        filename = p.rsplit("/", 1)[-1] if p else ""
+        return {"path": p, "filename": filename}
+
+    def handle_appimage_install(self, body: Dict[str, Any]) -> Dict[str, Any]:
+        raw_path = str(body.get("path", "") or self._pending_appimage_path).strip()
+        if not raw_path:
+            raise ValueError("'path' is required")
+        args: Dict[str, Any] = {"path": raw_path}
+        if body.get("name"):
+            args["name"] = str(body["name"]).strip()
+        result = _handle_install_appimage(args, dry_run=self.config.dry_run)
+        if result.get("executed"):
+            self.gate.record_audit("install_appimage", args, status="executed")
+            if bool(body.get("launch", True)) and result.get("installed_path"):
+                result["launch"] = run_appimage_once(str(result["installed_path"]), dry_run=self.config.dry_run)
+        return result
+
+    def handle_appimage_run(self, body: Dict[str, Any]) -> Dict[str, Any]:
+        raw_path = str(body.get("path", "") or self._pending_appimage_path).strip()
+        if not raw_path:
+            raise ValueError("'path' is required")
+        result = run_appimage_once(raw_path, dry_run=self.config.dry_run)
+        if result.get("executed"):
+            self.gate.record_audit("run_appimage_once", {"path": raw_path}, status="executed")
+        return result
+
 
 def make_handler(service: OdysseyAgentService):
     """Create a ThreadingHTTPServer request handler bound to OdysseyAgentService."""
@@ -649,6 +688,9 @@ def make_handler(service: OdysseyAgentService):
                 return
             if parsed.path == "/setup/progress":
                 self._send_json(HTTPStatus.OK, service.setup.progress())
+                return
+            if parsed.path == "/appimage/pending":
+                self._send_json(HTTPStatus.OK, service.get_pending_appimage())
                 return
             if parsed.path == "/history":
                 query = parse_qs(parsed.query)
@@ -710,6 +752,15 @@ def make_handler(service: OdysseyAgentService):
                     return
                 if self.path == "/appearance/theme":
                     self._send_json(HTTPStatus.OK, service.handle_appearance_theme(body))
+                    return
+                if self.path == "/appimage/pending":
+                    self._send_json(HTTPStatus.OK, service.set_pending_appimage(str(body.get("path", ""))))
+                    return
+                if self.path == "/appimage/install":
+                    self._send_json(HTTPStatus.OK, service.handle_appimage_install(body))
+                    return
+                if self.path == "/appimage/run":
+                    self._send_json(HTTPStatus.OK, service.handle_appimage_run(body))
                     return
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": f"Unknown path: {self.path}"})
             except ValueError as exc:

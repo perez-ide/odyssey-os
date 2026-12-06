@@ -64,6 +64,7 @@ pipewire-audio
 systemd-zram-generator
 brightnessctl
 flatpak
+libfuse2t64
 tesseract-ocr
 python3
 curl
@@ -149,6 +150,9 @@ FSTAB
 flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo 2>/dev/null || true
 if command -v xdg-mime >/dev/null 2>&1 && [[ -f /usr/share/applications/odyssey-wine.desktop ]]; then
     xdg-mime default odyssey-wine.desktop application/x-ms-dos-executable application/x-msi application/x-msdownload || true
+fi
+if command -v xdg-mime >/dev/null 2>&1 && [[ -f /usr/share/applications/odyssey-appimage.desktop ]]; then
+    xdg-mime default odyssey-appimage.desktop application/x-iso9660-appimage application/vnd.appimage || true
 fi
 
 systemctl enable odyssey-llama.service 2>/dev/null || true

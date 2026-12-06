@@ -17,6 +17,7 @@ from odyssey_daemon.tools import (
     DesktopApp,
     _discover_desktop_apps,
     _handle_close_app,
+    _handle_install_appimage,
     _handle_install_package,
     _handle_open_app,
     _handle_open_url,
@@ -790,6 +791,94 @@ class TestToolsAndModelManager(unittest.TestCase):
                     self.assertEqual(resp.status, 200)
                     st = json.loads(resp.read().decode("utf-8"))
                     self.assertEqual(st["status"], "idle")
+            finally:
+                server.shutdown()
+                server.server_close()
+
+    def test_install_appimage_tool_and_safety(self) -> None:
+        from unittest import mock
+
+        registry = build_default_registry()
+        self.assertEqual(registry.risk_map()["install_appimage"], RiskLevel.CONFIRM_REQUIRED)
+
+        outside = _handle_install_appimage({"path": "/etc/bad.AppImage"}, dry_run=True)
+        self.assertFalse(outside["executed"])
+        self.assertIn("Access denied", outside["error"])
+
+        wrong_ext = _handle_install_appimage({"path": "not-app.tar.gz"}, dry_run=True)
+        self.assertFalse(wrong_ext["executed"])
+        self.assertIn(".AppImage", wrong_ext["error"])
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            fake_home = Path(tmpdir)
+            dl_dir = fake_home / "Downloads"
+            dl_dir.mkdir()
+            src_app = dl_dir / "My-Note-App.AppImage"
+            src_app.write_text("#!/bin/sh\necho hi\n", encoding="utf-8")
+
+            with mock.patch("odyssey_daemon.tools.Path.home", return_value=fake_home), mock.patch(
+                "odyssey_daemon.tools._extract_appimage_icon", return_value="application-x-executable"
+            ):
+                res = _handle_install_appimage({"path": "My-Note-App.AppImage", "name": "My Note App"}, dry_run=False)
+                self.assertTrue(res["executed"])
+                dest = Path(res["installed_path"])
+                self.assertEqual(dest, fake_home.resolve() / "Applications" / "My-Note-App.AppImage")
+                self.assertTrue(dest.is_file())
+                self.assertFalse(src_app.exists())
+                desktop_file = Path(res["desktop_file"])
+                self.assertTrue(desktop_file.is_file())
+                content = desktop_file.read_text(encoding="utf-8")
+                self.assertIn("Name=My Note App", content)
+                self.assertIn(f'Exec="{dest}"', content)
+
+        self.assertEqual(
+            summarize_tool_results(
+                [{"tool": "install_appimage", "status": "executed", "output": {"executed": True, "name": "My Note App"}}]
+            ),
+            "Added My Note App to the app drawer.",
+        )
+
+        # Verify /appimage/pending and /appimage/run HTTP endpoints
+        import threading
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cfg = load_config(hardware_path=Path("/nonexistent/hardware.json"), dry_run=True)
+            cfg.history_path = Path(tmpdir) / "history.jsonl"
+            cfg.audit_log_path = Path(tmpdir) / "audit.jsonl"
+            service = OdysseyAgentService(cfg)
+            server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(service))
+            port = server.server_address[1]
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                fake_appimage = str(Path.home() / "Downloads" / "Sample.AppImage")
+                set_req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/appimage/pending",
+                    data=json.dumps({"path": fake_appimage}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(set_req, timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    self.assertEqual(json.loads(resp.read().decode("utf-8"))["path"], fake_appimage)
+
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/appimage/pending", timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    pending = json.loads(resp.read().decode("utf-8"))
+                    self.assertEqual(pending["path"], fake_appimage)
+                    self.assertEqual(pending["filename"], "Sample.AppImage")
+
+                run_req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/appimage/run",
+                    data=json.dumps({"path": fake_appimage}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(run_req, timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    self.assertTrue(json.loads(resp.read().decode("utf-8"))["dry_run"])
             finally:
                 server.shutdown()
                 server.server_close()

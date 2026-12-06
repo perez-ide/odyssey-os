@@ -36,6 +36,7 @@ SYSTEM_PROMPT = (
     "Gmail, Reddit, or any URL — e.g. 'open youtube on browser' -> `open_url(url='youtube')`). NEVER pass a website "
     "name like 'youtube' to `open_app`.\n"
     "- Use `open_app` / `close_app` only for installed desktop applications (terminal, file manager, chromium, firefox, settings).\n"
+"- Use `install_appimage` when the user asks to add or install a downloaded `.AppImage` file to the app drawer.\n"
     "- Use `read_file_preview`, `search_files`, `get_recent_files`, and `list_apps` to inspect user files/apps and "
     "answer questions using their contents.\n"
     "- Whenever the user asks to change a setting, toggle or revert a theme (including short follow-ups like "

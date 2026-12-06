@@ -1167,9 +1167,169 @@ def summarize_tool_results(tool_results: List[Dict[str, Any]]) -> str:
                 parts.append(f"Couldn't read {output.get('path')}: {output.get('error') or 'read failed'}.")
             else:
                 parts.append(f"Read preview of {output.get('path')}.")
+        elif tool == "install_appimage":
+            if failed_live:
+                parts.append(f"Couldn't add AppImage: {output.get('error') or 'install failed'}.")
+            else:
+                parts.append(f"Added {output.get('name', 'AppImage')} to the app drawer.")
         else:
             parts.append(f"Completed {tool}.")
     return " ".join(parts)
+
+
+def _extract_appimage_icon(appimage_path: Path, slug: str) -> str:
+    """Best-effort extract an icon from an AppImage into ~/.local/share/icons."""
+    extract_root = Path(tempfile.mkdtemp(prefix="odyssey-appimage-"))
+    try:
+        subprocess.run(
+            [str(appimage_path), "--appimage-extract"],
+            cwd=str(extract_root),
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        squash = extract_root / "squashfs-root"
+        if not squash.is_dir():
+            return "application-x-executable"
+
+        candidates: List[Path] = []
+        dir_icon = squash / ".DirIcon"
+        if dir_icon.is_file():
+            candidates.append(dir_icon)
+        for pattern in ("*.svg", "*.png", "usr/share/icons/**/apps/*.svg", "usr/share/icons/**/apps/*.png"):
+            candidates.extend(p for p in squash.glob(pattern) if p.is_file())
+
+        chosen = next((p for p in candidates if p.is_file()), None)
+        if chosen is None:
+            return "application-x-executable"
+
+        ext = chosen.suffix.lower() if chosen.suffix.lower() in {".svg", ".png"} else ".png"
+        icons_dir = Path.home() / ".local/share/icons/hicolor/scalable/apps"
+        icons_dir.mkdir(parents=True, exist_ok=True)
+        icon_name = f"odyssey-appimage-{slug}"
+        shutil.copy2(chosen.resolve(), icons_dir / f"{icon_name}{ext}")
+        return icon_name
+    except (OSError, subprocess.SubprocessError):
+        return "application-x-executable"
+    finally:
+        shutil.rmtree(extract_root, ignore_errors=True)
+
+
+def _handle_install_appimage(args: Dict[str, Any], dry_run: bool) -> Dict[str, Any]:
+    raw_path = str(args.get("path", "")).strip()
+    custom_name = str(args.get("name", "")).strip()
+    if not raw_path:
+        return {"executed": False, "error": "path is required"}
+
+    if not raw_path.lower().endswith(".appimage"):
+        return {"path": raw_path, "executed": False, "error": "Target file must end with .AppImage."}
+
+    home = Path.home().resolve()
+    expanded = Path(raw_path).expanduser()
+    if expanded.is_absolute():
+        candidate = expanded
+    else:
+        dl_candidate = home / "Downloads" / expanded
+        candidate = dl_candidate if dl_candidate.exists() else (home / expanded)
+
+    try:
+        resolved_prelim = candidate.resolve(strict=False)
+    except OSError:
+        resolved_prelim = candidate
+    if resolved_prelim != home and home not in resolved_prelim.parents:
+        return {"path": raw_path, "executed": False, "error": "Access denied outside home directory."}
+
+    if dry_run:
+        stem = Path(raw_path).stem
+        return {
+            "path": raw_path,
+            "name": custom_name or stem,
+            "queued": True,
+            "dry_run": True,
+        }
+
+    try:
+        resolved = candidate.resolve(strict=True)
+    except OSError:
+        return {"path": raw_path, "executed": False, "error": f"AppImage not found: '{raw_path}'."}
+
+    if resolved != home and home not in resolved.parents:
+        return {"path": raw_path, "executed": False, "error": "Access denied outside home directory."}
+    if not resolved.is_file():
+        return {"path": str(resolved), "executed": False, "error": "Target is not a regular file."}
+
+    apps_dir = home / "Applications"
+    apps_dir.mkdir(parents=True, exist_ok=True)
+    dest = apps_dir / resolved.name
+    if resolved != dest.resolve(strict=False):
+        shutil.move(str(resolved), str(dest))
+    dest.chmod(0o755)
+
+    display_name = custom_name or re.sub(r"[-_]+", " ", dest.stem).strip() or dest.stem
+    slug = re.sub(r"[^a-z0-9]+", "-", dest.stem.lower()).strip("-") or "app"
+    icon_name = _extract_appimage_icon(dest, slug=slug)
+
+    desktop_dir = home / ".local/share/applications"
+    desktop_dir.mkdir(parents=True, exist_ok=True)
+    desktop_file = desktop_dir / f"odyssey-appimage-{slug}.desktop"
+    desktop_file.write_text(
+        f"[Desktop Entry]\n"
+        f"Type=Application\n"
+        f"Name={display_name}\n"
+        f"Exec=\"{dest}\"\n"
+        f"Icon={icon_name}\n"
+        f"Categories=Utility;\n"
+        f"StartupNotify=false\n",
+        encoding="utf-8",
+    )
+    desktop_file.chmod(0o644)
+
+    if shutil.which("update-desktop-database") is not None:
+        _run_command(["update-desktop-database", str(desktop_dir)], dry_run=False, timeout=10)
+
+    return {
+        "executed": True,
+        "name": display_name,
+        "installed_path": str(dest),
+        "desktop_file": str(desktop_file),
+        "icon": icon_name,
+    }
+
+
+def run_appimage_once(raw_path: str, dry_run: bool = False) -> Dict[str, Any]:
+    """Validate an .AppImage inside $HOME, make it executable, and launch it detached once."""
+    cleaned = (raw_path or "").strip()
+    if not cleaned:
+        return {"executed": False, "error": "path is required"}
+    if not cleaned.lower().endswith(".appimage"):
+        return {"path": cleaned, "executed": False, "error": "Target file must end with .AppImage."}
+
+    home = Path.home().resolve()
+    expanded = Path(cleaned).expanduser()
+    candidate = expanded if expanded.is_absolute() else (home / expanded)
+    try:
+        resolved_prelim = candidate.resolve(strict=False)
+    except OSError:
+        resolved_prelim = candidate
+    if resolved_prelim != home and home not in resolved_prelim.parents:
+        return {"path": cleaned, "executed": False, "error": "Access denied outside home directory."}
+
+    if dry_run:
+        return {"path": cleaned, "executed": False, "dry_run": True, "command": [str(resolved_prelim)]}
+
+    try:
+        resolved = candidate.resolve(strict=True)
+    except OSError:
+        return {"path": cleaned, "executed": False, "error": f"AppImage not found: '{cleaned}'."}
+    if resolved != home and home not in resolved.parents:
+        return {"path": cleaned, "executed": False, "error": "Access denied outside home directory."}
+    if not resolved.is_file():
+        return {"path": str(resolved), "executed": False, "error": "Target is not a regular file."}
+
+    resolved.chmod(0o755)
+    result = _launch_detached([str(resolved)], dry_run=False)
+    return {"path": str(resolved), **result}
 
 
 class ToolRegistry:
@@ -1419,6 +1579,30 @@ def build_default_registry() -> ToolRegistry:
                     "additionalProperties": False,
                 },
                 handler=_handle_read_file_preview,
+            ),
+            ToolDefinition(
+                name="install_appimage",
+                description=(
+                    "Install an .AppImage file into ~/Applications, make it executable, and add it to the desktop "
+                    "app drawer (requires user confirmation)."
+                ),
+                risk_level=RiskLevel.CONFIRM_REQUIRED,
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "path": {
+                            "type": "string",
+                            "description": "Filename (in ~/Downloads) or full path inside home directory ending in .AppImage.",
+                        },
+                        "name": {
+                            "type": "string",
+                            "description": "Optional friendly app name for the app drawer.",
+                        },
+                    },
+                    "required": ["path"],
+                    "additionalProperties": False,
+                },
+                handler=_handle_install_appimage,
             ),
         ]
     )

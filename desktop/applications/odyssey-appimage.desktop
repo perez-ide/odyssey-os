@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Odyssey AppImage Installer
+Comment=Run or install AppImage applications into your app drawer
+Exec=/usr/share/odyssey/ui/scripts/odyssey-appimage-launch.sh %f
+Icon=application-x-executable
+MimeType=application/x-iso9660-appimage;application/vnd.appimage;
+Terminal=false
+NoDisplay=true

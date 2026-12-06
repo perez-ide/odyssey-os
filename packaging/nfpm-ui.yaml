@@ -31,5 +31,7 @@ contents:
     dst: /usr/share/odyssey/ui/app-store
   - src: ./ui/setup-wizard
     dst: /usr/share/odyssey/ui/setup-wizard
+  - src: ./ui/appimage-prompt
+    dst: /usr/share/odyssey/ui/appimage-prompt
   - src: ./ui/scripts
     dst: /usr/share/odyssey/ui/scripts
