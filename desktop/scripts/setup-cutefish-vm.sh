@@ -84,6 +84,14 @@ apt-get install -y --no-install-recommends \
 apt-get install -y --no-install-recommends grim >/dev/null 2>&1 || true
 apt-get clean
 
+# Avoid GNOME Keyring unlock prompts in Chromium on autologin sessions
+mkdir -p /etc/chromium.d
+cat > /etc/chromium.d/odyssey-keyring <<'EOF'
+# Avoid GNOME Keyring unlock prompts on autologin Cutefish sessions.
+export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --password-store=basic"
+EOF
+chmod 0644 /etc/chromium.d/odyssey-keyring
+
 # Persist repo virtiofs mount across reboots
 mkdir -p /mnt/odyssey
 if ! grep -qE '^odyssey[[:space:]]+/mnt/odyssey' /etc/fstab; then

@@ -161,6 +161,13 @@ if command -v xdg-mime >/dev/null 2>&1 && [[ -f /usr/share/applications/odyssey-
     xdg-mime default odyssey-appimage.desktop application/x-iso9660-appimage application/vnd.appimage || true
 fi
 
+mkdir -p /etc/chromium.d
+cat > /etc/chromium.d/odyssey-keyring <<'CHROMKEY'
+# Avoid GNOME Keyring unlock prompts on autologin Cutefish sessions.
+export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --password-store=basic"
+CHROMKEY
+chmod 0644 /etc/chromium.d/odyssey-keyring
+
 systemctl enable odyssey-llama.service 2>/dev/null || true
 systemctl --global enable odyssey-daemon.service 2>/dev/null || true
 EOF
