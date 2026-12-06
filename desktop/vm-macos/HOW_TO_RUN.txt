@@ -1,0 +1,68 @@
+ODYSSEY OS — MACOS PORTABLE APP GUIDE
+=======================================
+
+Welcome to Odyssey OS (Debian 13 + Cutefish 1.0 Wayland + Local AI).
+
+1. REQUIREMENTS
+---------------
+- Apple Silicon Mac (M1 / M2 / M3 / M4) running macOS 14 (Sonoma) or newer
+- ~5 GB free disk space (for extracted Linux VM disk + local AI model)
+- Zero extra dependencies required: llama-server and Metal/CPU plugins are
+  already bundled inside "Odyssey OS.app".
+
+
+2. INSTALL & FIRST LAUNCH
+-------------------------
+1. Unzip Odyssey-OS-macOS-arm64.zip.
+2. Drag "Odyssey OS.app" into your /Applications folder.
+3. Because the app is ad-hoc signed rather than Apple Developer notarized,
+   macOS Gatekeeper may block the first internet-downloaded launch. Allow it
+   once using either method:
+     - Right-Click "Odyssey OS.app" -> Open -> Click "Open"
+     - OR run in Terminal:
+       xattr -cr "/Applications/Odyssey OS.app"
+4. Double-click "Odyssey OS.app".
+   - First launch takes ~15 seconds while the VM disk unpacks into:
+     ~/Library/Application Support/OdysseyOS/
+   - If no GGUF model is present yet, Odyssey OS downloads the default
+     Qwen3-1.7B-Q4_K_M model (~1.0 GB) automatically in the background and
+     starts local llama-server on port 8080.
+
+
+3. AUTOMATIC VM RAM & CPU SCALING
+---------------------------------
+Odyssey OS automatically scales VM memory & CPU cores to match your Mac:
+- 8 GB Mac      -> 2.5 GiB VM RAM, up to 4 CPUs
+- 16–18 GB Mac  -> 4.0 GiB VM RAM, 4–6 CPUs
+- 24 GB Mac     -> 6.0 GiB VM RAM, 4–6 CPUs
+- 32 GB+ Mac    -> 8.0 GiB VM RAM, 4–8 CPUs
+
+Note: llama-server runs natively on macOS using Apple Silicon Metal GPU, so
+AI inference is NOT constrained by the VM's RAM allocation.
+
+Optional overrides (if launching from Terminal):
+  ODYSSEY_VM_RAM_MB=4096 ODYSSEY_VM_CPUS=4 open "/Applications/Odyssey OS.app"
+
+
+4. USING ODYSSEY OS
+-------------------
+- Meta + Space       Open Liquid Glass Spotlight (Odyssey Summon)
+- "Screen" button    Attach live desktop screenshot (Vision or OCR)
+- Meta + Shift + R   Rewrite copied text
+- Software Center    Browse curated Linux (APT/Flatpak) & Android (Waydroid) apps
+- Browser            GNOME Web (epiphany-browser) is pinned to the dock
+- Cmd + Q / Close    Cleanly shuts down the VM and bundled llama-server
+
+
+5. TROUBLESHOOTING & LOGS
+-------------------------
+- Runtime folder:  ~/Library/Application Support/OdysseyOS/
+- VM console log:  ~/Library/Application Support/OdysseyOS/build/vm-console.log
+- AI server log:   ~/Library/Application Support/OdysseyOS/build/llama-server.log
+- Custom models:   Drop any .gguf (+ optional mmproj*.gguf) inside
+                   ~/Library/Application Support/OdysseyOS/models/
+- Fresh reset:     Quit Odyssey OS.app, delete
+                   ~/Library/Application Support/OdysseyOS/
+                   and relaunch Odyssey OS.app.
+
+Project Home & Source: https://github.com/perez-ide/odyssey-os

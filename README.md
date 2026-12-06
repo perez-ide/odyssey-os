@@ -117,9 +117,9 @@ make clean       # Clean build/, dist/, and live-build-work/
 
 ---
 
-## Download & Run `Odyssey OS.app` on Any Apple Silicon Mac
+## Running `Odyssey OS.app` on macOS (Apple Silicon)
 
-Pre-built portable macOS releases (`Odyssey-OS-macOS-arm64.zip`) and Debian `.deb` packages are published on **[GitHub Releases](https://github.com/perez-ide/odyssey-os/releases/latest)**.
+Pre-built portable macOS releases (`Odyssey-OS-macOS-arm64.zip`) and Debian `.deb` packages are published on **[GitHub Releases](https://github.com/perez-ide/odyssey-os/releases/latest)**. See also [`desktop/vm-macos/HOW_TO_RUN.txt`](desktop/vm-macos/HOW_TO_RUN.txt) (included right next to `Odyssey OS.app` inside portable zip downloads).
 
 ### Option 1 — Portable App Bundle (Zero Dependencies / No Homebrew Needed)
 1. Download **`Odyssey-OS-macOS-arm64.zip`** from the [latest GitHub Release](https://github.com/perez-ide/odyssey-os/releases/latest) and unzip it.
@@ -129,13 +129,47 @@ Pre-built portable macOS releases (`Odyssey-OS-macOS-arm64.zip`) and Debian `.de
    xattr -cr "/Applications/Odyssey OS.app"
    ```
 4. Double-click **Odyssey OS.app**:
-   - The compressed Debian 13 + Cutefish 1.0 VM disk extracts automatically into `~/Library/Application Support/OdysseyOS/` on first launch (~15 seconds).
-   - `llama-server` and its Metal / Apple Silicon GGML plugins are bundled inside `Contents/MacOS/`, `Contents/Frameworks/`, and `Contents/PlugIns/ggml/`. On first boot, Odyssey OS automatically fetches the default local GGUF model (or lets the Setup Wizard pick the right tier for your Mac's RAM).
+   - First launch takes ~15 seconds to unpack the compressed Debian 13 + Cutefish 1.0 disk image into `~/Library/Application Support/OdysseyOS/`.
+   - `llama-server` and its Metal / M1–M4 GGML plugins are bundled inside `Contents/MacOS/`, `Contents/Frameworks/`, and `Contents/PlugIns/ggml/`. If no `.gguf` model is present yet, Odyssey OS fetches the default local model automatically in the background (or drop your own `.gguf` into `~/Library/Application Support/OdysseyOS/models/`).
+   - Press `Cmd+Q` or close the window to cleanly stop both the VM and the bundled `llama-server`.
 
-### Option 2 — Build from Source
+### Option 2 — Build `Odyssey OS.app` from Source
 ```bash
 git clone https://github.com/perez-ide/odyssey-os.git
 cd odyssey-os
-make mac-app           # thin local app pointing to this repo
-make mac-app-portable  # self-contained zip in dist/Odyssey-OS-macOS-arm64.zip
+make mac-app           # thin local build/Odyssey OS.app pointing to this repo
+make mac-app-portable  # self-contained zip in dist/Odyssey-OS-macOS-arm64.zip (+ HOW_TO_RUN.txt)
 ```
+
+### Automatic VM Resource Scaling
+[`OdysseyVM.swift`](desktop/vm-macos/OdysseyVM.swift) automatically scales VM RAM and CPU cores based on the host Mac's physical memory (`ProcessInfo.processInfo.physicalMemory`), while `llama-server` runs natively on macOS using Apple Silicon Metal unified memory:
+
+| Host Mac RAM | Auto VM RAM | Auto VM CPUs | Override Variables |
+|---|---|---|---|
+| `<= 10 GB` (8 GB Mac) | `2.5 GiB` (`2560 MiB`) | Up to `4` | `ODYSSEY_VM_RAM_MB` |
+| `<= 20 GB` (16–18 GB Mac) | `4.0 GiB` (`4096 MiB`) | `4–6` | `ODYSSEY_VM_CPUS` |
+| `< 30 GB` (24 GB Mac) | `6.0 GiB` (`6144 MiB`) | `4–6` | |
+| `>= 30 GB` (32 GB+ Mac) | `8.0 GiB` (`8192 MiB`) | `4–8` | |
+
+---
+
+## Running the VM Directly (Developer CLI)
+
+If you prefer launching the Virtualization.framework VM and `llama-server` manually in Terminal:
+
+```bash
+# Terminal 1: Start local llama-server reachable by the VM on 192.168.64.1:8080
+make llama-dev-vm MODEL_PATH=models/Qwen3-1.7B-Q4_K_M.gguf
+
+# Terminal 2: Compile and boot the persistent Cutefish 1.0 VM
+make vm-run
+
+# Optional: Boot a live ISO directly in macOS Virtualization.framework
+make vm-live-iso ISO=dist/odyssey-os-trixie-arm64.iso
+
+# Optional: Override VM CPU/RAM allocation
+ODYSSEY_VM_RAM_MB=4096 ODYSSEY_VM_CPUS=4 make vm-run
+```
+
+- **VM console log:** `build/vm-console.log`
+- **Repo virtiofs share inside VM:** mounted read-write at `/mnt/odyssey` (`odyssey-daemon` runs directly from `/mnt/odyssey/ai-daemon` in dev VM mode).

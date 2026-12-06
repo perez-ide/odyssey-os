@@ -424,11 +424,13 @@ fi
 EOF
 chmod +x "${MACOS_DIR}/OdysseyOS"
 
+cp "${SCRIPT_DIR}/HOW_TO_RUN.txt" "${BUILD_DIR}/portable/HOW_TO_RUN.txt"
+
 mkdir -p "${DIST_DIR}"
 ZIP_PATH="${DIST_DIR}/Odyssey-OS-macOS-arm64.zip"
 rm -f "${ZIP_PATH}"
 echo "[odyssey-app] Creating ${ZIP_PATH}..."
-(cd "${BUILD_DIR}/portable" && zip -0 -r -y "${ZIP_PATH}" "Odyssey OS.app" >/dev/null)
+(cd "${BUILD_DIR}/portable" && zip -0 -r -y "${ZIP_PATH}" "Odyssey OS.app" "HOW_TO_RUN.txt" >/dev/null)
 
 echo "[odyssey-app] Portable build complete:"
 du -sh "${APP_DIR}" "${ZIP_PATH}"
