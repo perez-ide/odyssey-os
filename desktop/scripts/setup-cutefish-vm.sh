@@ -78,7 +78,16 @@ apt-get install -y --no-install-recommends \
     plymouth \
     plymouth-themes \
     tesseract-ocr \
-    chromium
+    chromium \
+    vlc
+
+# Keep Cutefish desktop components while replacing Epiphany and Video Player with Chromium and VLC
+MANUAL_CUTEFISH_PKGS="$(dpkg-query -W -f='${Package}\n' 'cutefish-*' 2>/dev/null | grep -vE '^(cutefish-desktop|cutefish-video-player)$' || true)"
+if [[ -n "${MANUAL_CUTEFISH_PKGS}" ]]; then
+    apt-mark manual ${MANUAL_CUTEFISH_PKGS} >/dev/null || true
+fi
+apt-get purge -y epiphany-browser cutefish-video-player >/dev/null 2>&1 || true
+update-alternatives --set x-www-browser /usr/bin/chromium >/dev/null 2>&1 || true
 
 # Install grim if available for clean Wayland desktop verification screenshots
 apt-get install -y --no-install-recommends grim >/dev/null 2>&1 || true
@@ -237,6 +246,24 @@ fi
 if command -v xdg-mime >/dev/null 2>&1; then
     xdg-mime default odyssey-appimage.desktop application/x-iso9660-appimage application/vnd.appimage >/dev/null 2>&1 || true
 fi
+mkdir -p /etc/xdg
+cat > /etc/xdg/mimeapps.list <<'MIMECONF'
+[Default Applications]
+x-scheme-handler/http=chromium.desktop
+x-scheme-handler/https=chromium.desktop
+text/html=chromium.desktop
+application/xhtml+xml=chromium.desktop
+video/mp4=vlc.desktop
+video/x-matroska=vlc.desktop
+video/webm=vlc.desktop
+video/quicktime=vlc.desktop
+video/x-msvideo=vlc.desktop
+video/mpeg=vlc.desktop
+video/ogg=vlc.desktop
+video/3gpp=vlc.desktop
+video/x-flv=vlc.desktop
+MIMECONF
+chmod 0644 /etc/xdg/mimeapps.list
 
 # Autostart session env importer & first-boot hardware-aware AI setup wizard
 install -d -m 0755 /etc/xdg/autostart
@@ -272,6 +299,13 @@ EOF
 [Dock]
 Pinned=odyssey-summon, odyssey-chat, odyssey-store, cutefish-filemanager, cutefish-terminal, chromium, cutefish-settings
 EOF
+
+    if command -v xdg-mime >/dev/null 2>&1; then
+        runuser -u "${DEV_USER}" -- xdg-mime default chromium.desktop \
+            x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml >/dev/null 2>&1 || true
+        runuser -u "${DEV_USER}" -- xdg-mime default vlc.desktop \
+            video/mp4 video/x-matroska video/webm video/quicktime video/x-msvideo video/mpeg video/ogg video/3gpp video/x-flv >/dev/null 2>&1 || true
+    fi
 
     cat > /etc/odyssey/dev-vm.env <<EOF
 ODYSSEY_LLAMA_URL=http://${MAC_HOST_IP}:8080

@@ -89,6 +89,7 @@ fonts-noto-core
 fonts-noto-mono
 fonts-noto-color-emoji
 chromium
+vlc
 
 # Windows app compatibility (x86_64/x86 builds)
 #if ARCHITECTURES amd64
@@ -174,6 +175,38 @@ cat > /etc/chromium.d/odyssey-keyring <<'CHROMKEY'
 export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --password-store=basic"
 CHROMKEY
 chmod 0644 /etc/chromium.d/odyssey-keyring
+
+MANUAL_CUTEFISH_PKGS="$(dpkg-query -W -f='${Package}\n' 'cutefish-*' 2>/dev/null | grep -vE '^(cutefish-desktop|cutefish-video-player)$' || true)"
+if [[ -n "${MANUAL_CUTEFISH_PKGS}" ]]; then
+    apt-mark manual ${MANUAL_CUTEFISH_PKGS} >/dev/null || true
+fi
+apt-get purge -y epiphany-browser cutefish-video-player >/dev/null 2>&1 || true
+update-alternatives --set x-www-browser /usr/bin/chromium >/dev/null 2>&1 || true
+
+mkdir -p /etc/xdg
+cat > /etc/xdg/mimeapps.list <<'MIMECONF'
+[Default Applications]
+x-scheme-handler/http=chromium.desktop
+x-scheme-handler/https=chromium.desktop
+text/html=chromium.desktop
+application/xhtml+xml=chromium.desktop
+video/mp4=vlc.desktop
+video/x-matroska=vlc.desktop
+video/webm=vlc.desktop
+video/quicktime=vlc.desktop
+video/x-msvideo=vlc.desktop
+video/mpeg=vlc.desktop
+video/ogg=vlc.desktop
+video/3gpp=vlc.desktop
+video/x-flv=vlc.desktop
+MIMECONF
+chmod 0644 /etc/xdg/mimeapps.list
+
+update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+if [[ -f /usr/share/odyssey/sync-applications-folder.py ]]; then
+    install -d -m 0775 -g sudo /Applications || true
+    python3 /usr/share/odyssey/sync-applications-folder.py /Applications || true
+fi
 
 systemctl enable odyssey-llama.service 2>/dev/null || true
 systemctl --global enable odyssey-daemon.service 2>/dev/null || true
