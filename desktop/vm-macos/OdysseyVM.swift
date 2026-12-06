@@ -95,8 +95,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, VZVirtualMachineDelega
 
         let config = VZVirtualMachineConfiguration()
         config.platform = VZGenericPlatformConfiguration()
-        config.cpuCount = min(4, ProcessInfo.processInfo.processorCount)
-        config.memorySize = 2560 * 1024 * 1024
+        let resources = resolveVMResources()
+        config.cpuCount = resources.cpus
+        config.memorySize = UInt64(resources.ramMB) * 1024 * 1024
+        print("[odyssey-vm] Host: \(resources.hostRamGB) GiB RAM, \(resources.hostCPUs) CPUs -> VM: \(resources.ramMB) MiB RAM, \(resources.cpus) CPUs")
 
         let graphics = VZVirtioGraphicsDeviceConfiguration()
         graphics.scanouts = [VZVirtioGraphicsScanoutConfiguration(widthInPixels: 1440, heightInPixels: 900)]
@@ -235,6 +237,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, VZVirtualMachineDelega
 
         config.storageDevices = storageDevices
         return config
+    }
+
+    private func resolveVMResources() -> (cpus: Int, ramMB: Int, hostCPUs: Int, hostRamGB: Int) {
+        let hostCPUs = ProcessInfo.processInfo.processorCount
+        let hostRamGB = Int(ProcessInfo.processInfo.physicalMemory / (1024 * 1024 * 1024))
+
+        var ramMB: Int
+        var cpus: Int
+        if hostRamGB <= 10 {
+            ramMB = 2560
+            cpus = min(4, hostCPUs)
+        } else if hostRamGB <= 20 {
+            ramMB = 4096
+            cpus = min(6, max(4, hostCPUs / 2))
+        } else if hostRamGB < 30 {
+            ramMB = 6144
+            cpus = min(6, max(4, hostCPUs / 2))
+        } else {
+            ramMB = 8192
+            cpus = min(8, max(4, hostCPUs / 2))
+        }
+
+        if let rawRam = ProcessInfo.processInfo.environment["ODYSSEY_VM_RAM_MB"],
+           let parsedRam = Int(rawRam), parsedRam > 0 {
+            ramMB = parsedRam
+        }
+        if let rawCPUs = ProcessInfo.processInfo.environment["ODYSSEY_VM_CPUS"],
+           let parsedCPUs = Int(rawCPUs), parsedCPUs > 0 {
+            cpus = parsedCPUs
+        }
+
+        let minCPUs = VZVirtualMachineConfiguration.minimumAllowedCPUCount
+        let maxCPUs = min(hostCPUs, VZVirtualMachineConfiguration.maximumAllowedCPUCount)
+        cpus = min(maxCPUs, max(minCPUs, cpus))
+
+        let minRamMB = Int(VZVirtualMachineConfiguration.minimumAllowedMemorySize / (1024 * 1024))
+        let maxRamMB = Int(VZVirtualMachineConfiguration.maximumAllowedMemorySize / (1024 * 1024))
+        ramMB = min(maxRamMB, max(minRamMB, ramMB))
+
+        return (cpus: cpus, ramMB: ramMB, hostCPUs: hostCPUs, hostRamGB: hostRamGB)
     }
 }
 
