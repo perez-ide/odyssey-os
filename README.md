@@ -108,20 +108,34 @@ The First-Boot Setup Wizard (`GET /setup/hardware`) keeps the ISO slim (~2.3–2
 make test        # Run all ai-daemon unit tests (zero external deps)
 make daemon-dev  # Start local odyssey-daemon in dry-run dev mode (port 11435)
 make llama-dev   # Start local llama-server on 127.0.0.1:8080
-make mac-app     # Build macOS double-clickable build/Odyssey OS.app (Apple Silicon)
-make deb         # Build .deb packages into dist/ using nfpm
+make mac-app           # Build thin local build/Odyssey OS.app (Apple Silicon)
+make mac-app-portable  # Build self-contained dist/Odyssey-OS-macOS-arm64.zip with bundled llama-server
+make deb               # Build .deb packages into dist/ using nfpm
 make iso         # Build Debian 13 + Cutefish 1.0 amd64 Live+Installer ISO (Linux)
 make clean       # Clean build/, dist/, and live-build-work/
 ```
 
 ---
 
-## Sharing `Odyssey OS.app` on Another Mac
+## Download & Run `Odyssey OS.app` on Any Apple Silicon Mac
 
-Because macOS `Odyssey OS.app` is a thin native launcher (~272 KB) that points to a persistent Linux disk image and GGUF model weights, another Apple Silicon Mac user can run it in two ways:
+Pre-built portable macOS releases (`Odyssey-OS-macOS-arm64.zip`) and Debian `.deb` packages are published on **[GitHub Releases](https://github.com/perez-ide/odyssey-os/releases/latest)**.
 
-1. **Developer / GitHub Build (Recommended):**
-   - Clone this repository on an Apple Silicon Mac (macOS 14+), install `llama.cpp` (`brew install llama.cpp`), place a `.gguf` model in `models/`, run `make vm-install` (or copy a prepared `build/odyssey-cutefish.img` + `build/cutefish-efi-vars.fd`), and run `make mac-app` then drag `build/Odyssey OS.app` to `/Applications`.
-2. **Pre-Built Zip / USB Transfer:**
-   - Because `build/odyssey-cutefish.img` is configured by path inside the `.app` launcher (to avoid duplicating 16 GB), make a portable standalone bundle by copying `build/odyssey-cutefish.img`, `build/cutefish-efi-vars.fd`, `build/odyssey_ed25519*`, and `models/` into `Odyssey OS.app/Contents/Resources/odyssey-data/` and pointing `ODYSSEY_ROOT` inside `Contents/MacOS/OdysseyOS` to that folder (along with `brew install llama.cpp` on the target Mac, or bundling `llama-server`).
-   - If transferred over the internet, macOS Gatekeeper will require clearing the quarantine attribute (`xattr -cr "/Applications/Odyssey OS.app"`) or right-clicking → **Open** once unless signed with an Apple Developer ID certificate.
+### Option 1 — Portable App Bundle (Zero Dependencies / No Homebrew Needed)
+1. Download **`Odyssey-OS-macOS-arm64.zip`** from the [latest GitHub Release](https://github.com/perez-ide/odyssey-os/releases/latest) and unzip it.
+2. Drag **`Odyssey OS.app`** into `/Applications`.
+3. Because the app is ad-hoc signed rather than Apple Developer notarized, clear macOS quarantine once (or **Right-Click → Open**):
+   ```bash
+   xattr -cr "/Applications/Odyssey OS.app"
+   ```
+4. Double-click **Odyssey OS.app**:
+   - The compressed Debian 13 + Cutefish 1.0 VM disk extracts automatically into `~/Library/Application Support/OdysseyOS/` on first launch (~15 seconds).
+   - `llama-server` and its Metal / Apple Silicon GGML plugins are bundled inside `Contents/MacOS/`, `Contents/Frameworks/`, and `Contents/PlugIns/ggml/`. On first boot, Odyssey OS automatically fetches the default local GGUF model (or lets the Setup Wizard pick the right tier for your Mac's RAM).
+
+### Option 2 — Build from Source
+```bash
+git clone https://github.com/perez-ide/odyssey-os.git
+cd odyssey-os
+make mac-app           # thin local app pointing to this repo
+make mac-app-portable  # self-contained zip in dist/Odyssey-OS-macOS-arm64.zip
+```

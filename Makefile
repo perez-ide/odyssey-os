@@ -3,7 +3,7 @@ DIST_DIR := dist
 BUILD_DIR := build
 MODEL_PATH ?= models/Qwen3-1.7B-Q4_K_M.gguf
 
-.PHONY: test daemon-dev daemon-live llama-dev llama-dev-vm smoke-live eval-live vm-build vm-install vm-run vm-live-iso mac-app deb iso clean
+.PHONY: test daemon-dev daemon-live llama-dev llama-dev-vm smoke-live eval-live vm-build vm-install vm-run vm-live-iso mac-app mac-app-portable deb iso clean
 
 test:
 	PYTHONPATH=ai-daemon $(PYTHON) -m unittest discover -s ai-daemon/tests -v
@@ -43,6 +43,9 @@ vm-live-iso: vm-build
 
 mac-app:
 	./desktop/vm-macos/build-macos-app.sh
+
+mac-app-portable:
+	./desktop/vm-macos/build-macos-app.sh --portable
 
 deb:
 	@command -v nfpm >/dev/null 2>&1 || { echo "nfpm is required to build .deb packages (https://nfpm.goreleaser.com)"; exit 1; }
