@@ -5,9 +5,9 @@ import theme
 
 ApplicationWindow {
     id: setupWindow
-    width: 720
-    height: 600
-    minimumWidth: 600
+    width: 760
+    height: 560
+    minimumWidth: 660
     minimumHeight: 500
     visible: true
     title: "Odyssey OS Setup"
@@ -18,7 +18,7 @@ ApplicationWindow {
     property int currentStep: 0 // 0: Welcome | 1: Appearance | 2: Local AI | 3: Ready
     property bool selectedDarkMode: Theme.darkMode
     property int selectedAccentIndex: 0
-    property string hardwareSummaryText: "Scanning hardware specifications..."
+    property string hardwareSummaryText: "Scanning hardware..."
     property string selectedTier: "standard"
     property string downloadStatus: "idle" // idle | downloading | completed | skipped | error
     property int downloadPercent: 0
@@ -46,9 +46,9 @@ ApplicationWindow {
                     var data = JSON.parse(xhr.responseText);
                     var hw = data.hardware || {};
                     setupWindow.hardwareSummaryText = (hw.total_ram_gb || "8.0") + " GB RAM · "
-                        + (hw.cpu_cores || 4) + " CPU cores · "
+                        + (hw.cpu_cores || 4) + " Cores · "
                         + (hw.gpu || "Integrated GPU") + " · "
-                        + (hw.free_disk_gb || "?") + " GB free";
+                        + (hw.free_disk_gb || "?") + " GB Free";
                     setupWindow.selectedTier = hw.recommended_tier || "standard";
                     profilesModel.clear();
                     var list = data.profiles || [];
@@ -172,526 +172,686 @@ ApplicationWindow {
         loadHardware();
     }
 
+    // Subtle ambient top glow matching macOS Setup Assistant aesthetic
+    Rectangle {
+        anchors.top: parent.top
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: parent.width * 0.9
+        height: 220
+        opacity: Theme.darkMode ? 0.14 : 0.10
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: Theme.highlight }
+            GradientStop { position: 1.0; color: "transparent" }
+        }
+    }
+
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
 
-        // Top step progress strip (Cutefish OOBE rhythm)
-        Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 60
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: Theme.dialogMargin
-                anchors.rightMargin: Theme.dialogMargin
-                spacing: 12
-
-                Label {
-                    text: "Odyssey OS"
-                    color: Theme.text
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 15
-                    font.weight: Font.DemiBold
-                }
-
-                Item { Layout.fillWidth: true }
-
-                Row {
-                    spacing: 8
-                    Repeater {
-                        model: ["Welcome", "Appearance", "Local AI", "Ready"]
-                        delegate: Rectangle {
-                            property bool isActive: setupWindow.currentStep === index
-                            property bool isPast: setupWindow.currentStep > index
-                            height: 26
-                            width: stepTxt.implicitWidth + 18
-                            radius: 13
-                            color: isActive ? Theme.highlight : (isPast ? Theme.highlightSoft : Theme.alternateBackground)
-                            border.color: isPast ? Theme.highlightBorder : "transparent"
-                            border.width: 1
-
-                            Text {
-                                id: stepTxt
-                                anchors.centerIn: parent
-                                text: (index + 1) + ". " + modelData
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 11
-                                font.weight: parent.isActive ? Font.DemiBold : Font.Normal
-                                color: parent.isActive ? Theme.highlightedText : (parent.isPast ? Theme.highlight : Theme.disabledText)
-                            }
-                        }
-                    }
-                }
-            }
-
-            Rectangle {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                height: 1
-                color: Theme.headerSeparator
-            }
-        }
-
-        // Main step body
+        // Main centered step content
         StackLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.margins: Theme.dialogMargin
             currentIndex: setupWindow.currentStep
 
-            // STEP 0: Welcome
-            ColumnLayout {
-                spacing: 18
+            // STEP 0: Welcome (macOS Setup Assistant hero)
+            Item {
+                ColumnLayout {
+                    anchors.centerIn: parent
+                    width: Math.min(parent.width - 72, 600)
+                    spacing: 18
 
-                Item { Layout.fillHeight: true }
+                    // Odyssey OS App Emblem
+                    Rectangle {
+                        Layout.alignment: Qt.AlignHCenter
+                        width: 76
+                        height: 76
+                        radius: 20
+                        gradient: Gradient {
+                            GradientStop { position: 0.0; color: Qt.lighter(Theme.highlight, 1.18) }
+                            GradientStop { position: 1.0; color: Qt.darker(Theme.highlight, 1.25) }
+                        }
+                        border.color: Qt.rgba(1, 1, 1, Theme.darkMode ? 0.22 : 0.45)
+                        border.width: 1
 
-                Image {
-                    Layout.alignment: Qt.AlignHCenter
-                    source: "../../desktop/plymouth/odyssey/logo.png"
-                    fillMode: Image.PreserveAspectFit
-                    Layout.preferredWidth: 300
-                    Layout.preferredHeight: 74
-                    visible: status === Image.Ready
-                }
+                        Canvas {
+                            anchors.centerIn: parent
+                            width: 40
+                            height: 40
+                            onPaint: {
+                                var ctx = getContext("2d");
+                                ctx.reset();
+                                ctx.fillStyle = "#FFFFFF";
+                                ctx.beginPath();
+                                ctx.moveTo(20, 3);
+                                ctx.quadraticCurveTo(22, 18, 37, 20);
+                                ctx.quadraticCurveTo(22, 22, 20, 37);
+                                ctx.quadraticCurveTo(18, 22, 3, 20);
+                                ctx.quadraticCurveTo(18, 18, 20, 3);
+                                ctx.closePath();
+                                ctx.fill();
+                            }
+                        }
+                    }
 
-                Label {
-                    Layout.alignment: Qt.AlignHCenter
-                    text: "Welcome to Odyssey OS"
-                    color: Theme.text
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 24
-                    font.weight: Font.DemiBold
-                }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
 
-                Label {
-                    Layout.alignment: Qt.AlignHCenter
-                    Layout.fillWidth: true
-                    Layout.maximumWidth: 520
-                    text: "A clean Cutefish 1.0 Wayland desktop with built-in local AI, Chromium, and seamless Linux, Windows, and Android app support."
-                    color: Theme.disabledText
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 13
-                    wrapMode: Text.Wrap
-                    horizontalAlignment: Text.AlignHCenter
-                }
+                        Label {
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignHCenter
+                            text: "Welcome to Odyssey OS"
+                            color: Theme.text
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 28
+                            font.weight: Font.Bold
+                        }
 
-                RowLayout {
-                    Layout.alignment: Qt.AlignHCenter
-                    Layout.topMargin: 8
-                    spacing: 12
+                        Label {
+                            Layout.fillWidth: true
+                            Layout.maximumWidth: 480
+                            Layout.alignment: Qt.AlignHCenter
+                            horizontalAlignment: Text.AlignHCenter
+                            text: "A clean Cutefish Wayland desktop with built-in local AI, Chromium, and seamless Linux, Windows, and Android app support."
+                            color: Theme.disabledText
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 13
+                            lineHeight: 1.35
+                            wrapMode: Text.Wrap
+                        }
+                    }
 
-                    Repeater {
-                        model: [
-                            { title: "100% Offline AI", desc: "Local LLM & Screen Vision" },
-                            { title: "Cutefish 1.0 UI", desc: "Crisp Light & Dark Wayland" },
-                            { title: "Universal Apps", desc: "APT · Flathub · Wine · Android" }
-                        ]
-                        delegate: Rectangle {
-                            Layout.preferredWidth: 188
-                            height: 76
-                            radius: Theme.bigRadius
-                            color: Theme.secondBackground
-                            border.color: Theme.cardBorder
-                            border.width: 1
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 10
+                        spacing: 12
 
-                            Column {
-                                anchors.centerIn: parent
-                                width: parent.width - 20
-                                spacing: 4
-                                Text {
-                                    width: parent.width
-                                    horizontalAlignment: Text.AlignHCenter
-                                    text: modelData.title
-                                    color: Theme.text
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 13
-                                    font.weight: Font.DemiBold
-                                }
-                                Text {
-                                    width: parent.width
-                                    horizontalAlignment: Text.AlignHCenter
-                                    text: modelData.desc
-                                    color: Theme.disabledText
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 11
-                                    elide: Text.ElideRight
+                        Repeater {
+                            model: [
+                                { badge: "AI",  tint: "#3385FF", title: "100% Offline AI",  desc: "Local LLM & screen vision" },
+                                { badge: "UI",  tint: "#8266FF", title: "Cutefish Desktop", desc: "Smooth Light & Dark Wayland" },
+                                { badge: "APP", tint: "#35BF56", title: "Universal Apps",   desc: "APT · Flathub · Wine · Android" }
+                            ]
+                            delegate: Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 180
+                                height: 102
+                                radius: 14
+                                color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(1, 1, 1, 0.78)
+                                border.color: Theme.cardBorder
+                                border.width: 1
+
+                                ColumnLayout {
+                                    anchors.fill: parent
+                                    anchors.margins: 14
+                                    spacing: 6
+
+                                    Rectangle {
+                                        Layout.alignment: Qt.AlignHCenter
+                                        width: 30
+                                        height: 22
+                                        radius: 7
+                                        color: Qt.rgba(Qt.color(modelData.tint).r, Qt.color(modelData.tint).g, Qt.color(modelData.tint).b, Theme.darkMode ? 0.22 : 0.14)
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: modelData.badge
+                                            color: modelData.tint
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: 10
+                                            font.weight: Font.Bold
+                                        }
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        horizontalAlignment: Text.AlignHCenter
+                                        text: modelData.title
+                                        color: Theme.text
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 13
+                                        font.weight: Font.DemiBold
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        horizontalAlignment: Text.AlignHCenter
+                                        text: modelData.desc
+                                        color: Theme.disabledText
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 11
+                                        elide: Text.ElideRight
+                                    }
                                 }
                             }
                         }
                     }
                 }
-
-                Item { Layout.fillHeight: true }
             }
 
-            // STEP 1: Appearance (Light/Dark + Cutefish Accent Color)
-            ColumnLayout {
-                spacing: 18
+            // STEP 1: Appearance (macOS Light/Dark mini-desktop preview + Accent)
+            Item {
+                ColumnLayout {
+                    anchors.centerIn: parent
+                    width: Math.min(parent.width - 72, 580)
+                    spacing: 20
 
-                Label {
-                    text: "Choose Your Look"
-                    color: Theme.text
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 20
-                    font.weight: Font.DemiBold
-                }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
 
-                Label {
-                    text: "Pick a theme and accent color. Changes apply live across Cutefish and Odyssey apps."
-                    color: Theme.disabledText
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 13
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 14
-
-                    Repeater {
-                        model: [
-                            { label: "Light Mode", dark: false, bg: "#F5F6FA", card: "#FFFFFF", fg: "#323238" },
-                            { label: "Dark Mode",  dark: true,  bg: "#1C1C1D", card: "#2C2C2D", fg: "#FFFFFF" }
-                        ]
-                        delegate: Rectangle {
+                        Label {
                             Layout.fillWidth: true
-                            height: 150
-                            radius: Theme.bigRadius
-                            property bool selected: setupWindow.selectedDarkMode === modelData.dark
-                            color: selected ? Theme.highlightSoft : Theme.secondBackground
-                            border.color: selected ? Theme.highlight : Theme.cardBorder
-                            border.width: selected ? 2 : 1
+                            horizontalAlignment: Text.AlignHCenter
+                            text: "Choose Your Look"
+                            color: Theme.text
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 24
+                            font.weight: Font.Bold
+                        }
 
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: setupWindow.applyAppearance(modelData.dark, setupWindow.selectedAccentIndex)
-                            }
+                        Label {
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignHCenter
+                            text: "Select light or dark appearance and an accent color. Changes apply live."
+                            color: Theme.disabledText
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 13
+                        }
+                    }
 
-                            ColumnLayout {
-                                anchors.fill: parent
-                                anchors.margins: 14
-                                spacing: 10
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 16
+
+                        Repeater {
+                            model: [
+                                { label: "Light", dark: false, wallTop: "#C6D5F7", wallBot: "#EED7DE", bar: "#EBFFFFFF", win: "#FFFFFF", winBar: "#F2F3F7", fg: "#323238" },
+                                { label: "Dark",  dark: true,  wallTop: "#282C3C", wallBot: "#3A2C3B", bar: "#CC1E1E20", win: "#28282B", winBar: "#323235", fg: "#FFFFFF" }
+                            ]
+                            delegate: ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                property bool selected: setupWindow.selectedDarkMode === modelData.dark
 
                                 Rectangle {
                                     Layout.fillWidth: true
-                                    Layout.fillHeight: true
-                                    radius: Theme.mediumRadius
-                                    color: modelData.bg
-                                    border.color: Theme.cardBorder
-                                    border.width: 1
+                                    height: 148
+                                    radius: 14
+                                    color: "transparent"
+                                    border.color: parent.selected ? Theme.highlight : Theme.cardBorder
+                                    border.width: parent.selected ? 2.5 : 1
 
                                     Rectangle {
-                                        anchors.centerIn: parent
-                                        width: parent.width * 0.68
-                                        height: parent.height * 0.54
-                                        radius: Theme.smallRadius
-                                        color: modelData.card
-                                        Row {
+                                        anchors.fill: parent
+                                        anchors.margins: 4
+                                        radius: 10
+                                        clip: true
+                                        gradient: Gradient {
+                                            GradientStop { position: 0.0; color: modelData.wallTop }
+                                            GradientStop { position: 1.0; color: modelData.wallBot }
+                                        }
+
+                                        // Mini top bar
+                                        Rectangle {
+                                            anchors.top: parent.top
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            height: 12
+                                            color: modelData.bar
+                                        }
+
+                                        // Mini macOS window
+                                        Rectangle {
                                             anchors.centerIn: parent
-                                            spacing: 8
+                                            width: parent.width * 0.66
+                                            height: parent.height * 0.56
+                                            radius: 8
+                                            color: modelData.win
+                                            border.color: Qt.rgba(0, 0, 0, modelData.dark ? 0.35 : 0.10)
+                                            border.width: 1
+
                                             Rectangle {
-                                                width: 14
-                                                height: 14
-                                                radius: 7
+                                                anchors.top: parent.top
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                height: 16
+                                                radius: 8
+                                                color: modelData.winBar
+                                                Rectangle {
+                                                    anchors.bottom: parent.bottom
+                                                    anchors.left: parent.left
+                                                    anchors.right: parent.right
+                                                    height: 8
+                                                    color: parent.color
+                                                }
+                                                Row {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    anchors.left: parent.left
+                                                    anchors.leftMargin: 7
+                                                    spacing: 4
+                                                    Rectangle { width: 5; height: 5; radius: 2.5; color: "#FF5F57" }
+                                                    Rectangle { width: 5; height: 5; radius: 2.5; color: "#FEBC2E" }
+                                                    Rectangle { width: 5; height: 5; radius: 2.5; color: "#28C840" }
+                                                }
+                                            }
+
+                                            // Mini accent pill inside window
+                                            Rectangle {
+                                                anchors.bottom: parent.bottom
+                                                anchors.right: parent.right
+                                                anchors.margins: 10
+                                                width: 34
+                                                height: 11
+                                                radius: 5.5
                                                 color: Theme.highlight
                                             }
                                             Rectangle {
-                                                width: 56
-                                                height: 10
-                                                radius: 5
-                                                anchors.verticalCenter: parent.verticalCenter
+                                                anchors.left: parent.left
+                                                anchors.top: parent.top
+                                                anchors.topMargin: 26
+                                                anchors.leftMargin: 12
+                                                width: 64
+                                                height: 7
+                                                radius: 3.5
                                                 color: modelData.fg
-                                                opacity: 0.75
+                                                opacity: 0.45
+                                            }
+                                            Rectangle {
+                                                anchors.left: parent.left
+                                                anchors.top: parent.top
+                                                anchors.topMargin: 38
+                                                anchors.leftMargin: 12
+                                                width: 44
+                                                height: 6
+                                                radius: 3
+                                                color: modelData.fg
+                                                opacity: 0.25
                                             }
                                         }
+
+                                        // Mini dock
+                                        Rectangle {
+                                            anchors.bottom: parent.bottom
+                                            anchors.bottomMargin: 6
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            width: 68
+                                            height: 10
+                                            radius: 5
+                                            color: modelData.bar
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: setupWindow.applyAppearance(modelData.dark, setupWindow.selectedAccentIndex)
                                     }
                                 }
 
                                 Label {
                                     Layout.alignment: Qt.AlignHCenter
                                     text: modelData.label
-                                    color: Theme.text
+                                    color: parent.selected ? Theme.text : Theme.disabledText
                                     font.family: Theme.fontFamily
                                     font.pixelSize: 13
-                                    font.weight: parent.parent.selected ? Font.DemiBold : Font.Normal
+                                    font.weight: parent.selected ? Font.DemiBold : Font.Normal
+                                }
+                            }
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.alignment: Qt.AlignHCenter
+                        spacing: 10
+
+                        Label {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: "Accent Color"
+                            color: Theme.disabledText
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 12
+                            font.weight: Font.Medium
+                        }
+
+                        Row {
+                            Layout.alignment: Qt.AlignHCenter
+                            spacing: 12
+                            Repeater {
+                                model: setupWindow.accentSwatches
+                                delegate: Rectangle {
+                                    width: 28
+                                    height: 28
+                                    radius: 14
+                                    color: modelData.hex
+                                    border.color: setupWindow.selectedAccentIndex === modelData.idx ? Theme.text : "transparent"
+                                    border.width: 2
+
+                                    Rectangle {
+                                        anchors.centerIn: parent
+                                        width: 8
+                                        height: 8
+                                        radius: 4
+                                        color: "#FFFFFF"
+                                        visible: setupWindow.selectedAccentIndex === modelData.idx
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: setupWindow.applyAppearance(setupWindow.selectedDarkMode, modelData.idx)
+                                    }
                                 }
                             }
                         }
                     }
                 }
-
-                Label {
-                    text: "Accent Color"
-                    color: Theme.text
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 14
-                    font.weight: Font.DemiBold
-                }
-
-                RowLayout {
-                    spacing: 12
-                    Repeater {
-                        model: setupWindow.accentSwatches
-                        delegate: Rectangle {
-                            width: 34
-                            height: 34
-                            radius: 17
-                            color: modelData.hex
-                            border.color: setupWindow.selectedAccentIndex === modelData.idx ? Theme.text : "transparent"
-                            border.width: 2.5
-
-                            Rectangle {
-                                anchors.centerIn: parent
-                                width: 10
-                                height: 10
-                                radius: 5
-                                color: "#FFFFFF"
-                                visible: setupWindow.selectedAccentIndex === modelData.idx
-                            }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: setupWindow.applyAppearance(setupWindow.selectedDarkMode, modelData.idx)
-                            }
-                        }
-                    }
-                    Item { Layout.fillWidth: true }
-                }
-
-                Item { Layout.fillHeight: true }
             }
 
             // STEP 2: Hardware-Aware Local AI Download
-            ColumnLayout {
-                spacing: Theme.cardGap
-
-                Label {
-                    text: "Set Up Local AI for Your PC"
-                    color: Theme.text
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 20
-                    font.weight: Font.DemiBold
-                }
-
-                Label {
-                    text: setupWindow.hardwareSummaryText
-                    color: Theme.disabledText
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 12
-                }
-
-                ListView {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    model: profilesModel
-                    spacing: Theme.cardGap
-                    clip: true
-
-                    delegate: Rectangle {
-                        width: ListView.view.width
-                        height: 84
-                        radius: Theme.bigRadius
-                        property bool isSelected: setupWindow.selectedTier === tier
-                        color: isSelected ? Theme.highlightSoft : Theme.secondBackground
-                        border.color: isSelected ? Theme.highlight : Theme.cardBorder
-                        border.width: isSelected ? 1.5 : 1
-
-                        MouseArea {
-                            anchors.fill: parent
-                            enabled: !setupWindow.isBusy
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: setupWindow.selectedTier = tier
-                        }
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.margins: Theme.cardPadH
-                            spacing: Theme.cardGap
-
-                            Rectangle {
-                                Layout.preferredWidth: 18
-                                Layout.preferredHeight: 18
-                                radius: 9
-                                color: parent.parent.isSelected ? Theme.highlight : "transparent"
-                                border.color: parent.parent.isSelected ? Theme.highlight : Theme.separator
-                                border.width: 1.5
-
-                                Rectangle {
-                                    anchors.centerIn: parent
-                                    width: 6
-                                    height: 6
-                                    radius: 3
-                                    color: "#FFFFFF"
-                                    visible: parent.parent.parent.isSelected
-                                }
-                            }
-
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 4
-
-                                RowLayout {
-                                    spacing: 8
-                                    Text {
-                                        text: title
-                                        color: Theme.text
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 14
-                                        font.weight: Font.DemiBold
-                                    }
-                                    Rectangle {
-                                        visible: recommended
-                                        radius: 6
-                                        color: Theme.highlight
-                                        implicitWidth: recTxt.implicitWidth + 12
-                                        implicitHeight: 20
-                                        Text {
-                                            id: recTxt
-                                            anchors.centerIn: parent
-                                            text: "Recommended"
-                                            color: Theme.highlightedText
-                                            font.family: Theme.fontFamily
-                                            font.pixelSize: 10
-                                            font.weight: Font.DemiBold
-                                        }
-                                    }
-                                }
-
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: summary
-                                    color: Theme.disabledText
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 12
-                                    wrapMode: Text.Wrap
-                                }
-                            }
-
-                            Text {
-                                text: downloadGb + " GB"
-                                color: Theme.text
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 13
-                                font.weight: Font.DemiBold
-                            }
-                        }
-                    }
-                }
-
+            Item {
                 ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 6
-                    visible: setupWindow.progressMessage.length > 0 || setupWindow.isBusy
+                    anchors.centerIn: parent
+                    width: Math.min(parent.width - 72, 580)
+                    height: Math.min(parent.height - 32, 390)
+                    spacing: 14
 
-                    ProgressBar {
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        from: 0
-                        to: 100
-                        value: setupWindow.downloadPercent
-                    }
+                        spacing: 8
 
-                    Text {
-                        Layout.fillWidth: true
-                        text: setupWindow.progressMessage + (setupWindow.isBusy ? (" (" + setupWindow.downloadPercent + "%)") : "")
-                        color: setupWindow.downloadStatus === "error" ? Theme.destructive : Theme.disabledText
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 12
-                        elide: Text.ElideRight
-                    }
-                }
-            }
-
-            // STEP 3: Ready to Go
-            ColumnLayout {
-                spacing: 16
-
-                Item { Layout.fillHeight: true }
-
-                Label {
-                    Layout.alignment: Qt.AlignHCenter
-                    text: "You're All Set!"
-                    color: Theme.text
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 24
-                    font.weight: Font.DemiBold
-                }
-
-                Label {
-                    Layout.alignment: Qt.AlignHCenter
-                    text: "Here are three quick ways to get started on Odyssey OS:"
-                    color: Theme.disabledText
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 13
-                }
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    Layout.maximumWidth: 520
-                    Layout.alignment: Qt.AlignHCenter
-                    spacing: 10
-
-                    Repeater {
-                        model: [
-                            { title: "Meta + Space · Liquid Glass Spotlight", desc: "Summon Odyssey anywhere to ask questions, open apps, or toggle settings." },
-                            { title: "Screen Awareness · Ask About Anything", desc: "Toggle 'Screen' in Summon or Assistant so Odyssey sees your active desktop." },
-                            { title: "Software Center · Linux, Windows & Android", desc: "Browse curated APT/Flathub apps, Chromium/Firefox, Wine/Bottles, and Waydroid." }
-                        ]
-                        delegate: Rectangle {
+                        Label {
                             Layout.fillWidth: true
-                            height: 68
-                            radius: Theme.bigRadius
-                            color: Theme.secondBackground
+                            horizontalAlignment: Text.AlignHCenter
+                            text: "Set Up Local AI"
+                            color: Theme.text
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 24
+                            font.weight: Font.Bold
+                        }
+
+                        Rectangle {
+                            Layout.alignment: Qt.AlignHCenter
+                            radius: 999
+                            color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(0, 0, 0, 0.05)
                             border.color: Theme.cardBorder
                             border.width: 1
+                            implicitWidth: hwLabel.implicitWidth + 22
+                            implicitHeight: 26
 
-                            Column {
+                            Text {
+                                id: hwLabel
+                                anchors.centerIn: parent
+                                text: setupWindow.hardwareSummaryText
+                                color: Theme.disabledText
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 12
+                            }
+                        }
+                    }
+
+                    ListView {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        model: profilesModel
+                        spacing: 10
+                        clip: true
+
+                        delegate: Rectangle {
+                            width: ListView.view.width
+                            height: 80
+                            radius: 13
+                            property bool isSelected: setupWindow.selectedTier === tier
+                            color: isSelected
+                                ? Theme.highlightSoft
+                                : (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.04) : Qt.rgba(1, 1, 1, 0.78))
+                            border.color: isSelected ? Theme.highlight : Theme.cardBorder
+                            border.width: isSelected ? 1.5 : 1
+
+                            MouseArea {
                                 anchors.fill: parent
-                                anchors.margins: Theme.cardPadH
-                                spacing: 4
+                                enabled: !setupWindow.isBusy
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: setupWindow.selectedTier = tier
+                            }
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.margins: 16
+                                spacing: 12
+
+                                Rectangle {
+                                    Layout.preferredWidth: 18
+                                    Layout.preferredHeight: 18
+                                    radius: 9
+                                    color: parent.parent.isSelected ? Theme.highlight : "transparent"
+                                    border.color: parent.parent.isSelected ? Theme.highlight : Theme.separator
+                                    border.width: 1.5
+
+                                    Rectangle {
+                                        anchors.centerIn: parent
+                                        width: 6
+                                        height: 6
+                                        radius: 3
+                                        color: "#FFFFFF"
+                                        visible: parent.parent.parent.isSelected
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 3
+
+                                    RowLayout {
+                                        spacing: 8
+                                        Text {
+                                            text: title
+                                            color: Theme.text
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: 14
+                                            font.weight: Font.DemiBold
+                                        }
+                                        Rectangle {
+                                            visible: recommended
+                                            radius: 6
+                                            color: Theme.highlight
+                                            implicitWidth: recTxt.implicitWidth + 12
+                                            implicitHeight: 19
+                                            Text {
+                                                id: recTxt
+                                                anchors.centerIn: parent
+                                                text: "Recommended"
+                                                color: Theme.highlightedText
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: 10
+                                                font.weight: Font.DemiBold
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: summary
+                                        color: Theme.disabledText
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 12
+                                        wrapMode: Text.Wrap
+                                    }
+                                }
+
                                 Text {
-                                    text: modelData.title
+                                    text: downloadGb + " GB"
                                     color: Theme.text
                                     font.family: Theme.fontFamily
                                     font.pixelSize: 13
                                     font.weight: Font.DemiBold
                                 }
-                                Text {
-                                    width: parent.width
-                                    text: modelData.desc
-                                    color: Theme.disabledText
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 12
-                                    elide: Text.ElideRight
+                            }
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        visible: setupWindow.progressMessage.length > 0 || setupWindow.isBusy
+
+                        ProgressBar {
+                            Layout.fillWidth: true
+                            from: 0
+                            to: 100
+                            value: setupWindow.downloadPercent
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: setupWindow.progressMessage + (setupWindow.isBusy ? (" (" + setupWindow.downloadPercent + "%)") : "")
+                            color: setupWindow.downloadStatus === "error" ? Theme.destructive : Theme.disabledText
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                        }
+                    }
+                }
+            }
+
+            // STEP 3: Ready to Go
+            Item {
+                ColumnLayout {
+                    anchors.centerIn: parent
+                    width: Math.min(parent.width - 72, 540)
+                    spacing: 16
+
+                    Rectangle {
+                        Layout.alignment: Qt.AlignHCenter
+                        width: 56
+                        height: 56
+                        radius: 28
+                        color: Qt.rgba(0.208, 0.749, 0.337, Theme.darkMode ? 0.22 : 0.14)
+                        border.color: "#35BF56"
+                        border.width: 1.5
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: "✓"
+                            color: "#35BF56"
+                            font.pixelSize: 24
+                            font.weight: Font.Bold
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Label {
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignHCenter
+                            text: "You're All Set"
+                            color: Theme.text
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 26
+                            font.weight: Font.Bold
+                        }
+
+                        Label {
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignHCenter
+                            text: "Three quick ways to get started on Odyssey OS:"
+                            color: Theme.disabledText
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 13
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 4
+                        spacing: 10
+
+                        Repeater {
+                            model: [
+                                { key: "⌘ Space", title: "Odyssey Summon", desc: "Ask questions, launch apps, or toggle settings anywhere." },
+                                { key: "Screen",  title: "Screen Awareness", desc: "Share your active desktop with Odyssey in Summon or Chat." },
+                                { key: "Apps",    title: "Software Center", desc: "Install Linux, Chromium, Wine, and Android apps in one place." }
+                            ]
+                            delegate: Rectangle {
+                                Layout.fillWidth: true
+                                height: 64
+                                radius: 13
+                                color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(1, 1, 1, 0.78)
+                                border.color: Theme.cardBorder
+                                border.width: 1
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.margins: 14
+                                    spacing: 14
+
+                                    Rectangle {
+                                        Layout.preferredWidth: 68
+                                        Layout.preferredHeight: 32
+                                        radius: 8
+                                        color: Theme.highlightSoft
+                                        border.color: Theme.highlightBorder
+                                        border.width: 1
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: modelData.key
+                                            color: Theme.highlight
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: 11
+                                            font.weight: Font.DemiBold
+                                        }
+                                    }
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 2
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: modelData.title
+                                            color: Theme.text
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: 13
+                                            font.weight: Font.DemiBold
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: modelData.desc
+                                            color: Theme.disabledText
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: 12
+                                            elide: Text.ElideRight
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
-
-                Item { Layout.fillHeight: true }
             }
         }
 
-        // Bottom Navigation Bar
+        // macOS Setup Assistant Footer Bar
         Item {
             Layout.fillWidth: true
-            Layout.preferredHeight: 68
+            Layout.preferredHeight: 64
 
             Rectangle {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
                 height: 1
-                color: Theme.separator
+                color: Theme.headerSeparator
             }
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: Theme.dialogMargin
-                anchors.rightMargin: Theme.dialogMargin
+                anchors.leftMargin: 24
+                anchors.rightMargin: 24
                 spacing: 10
 
                 Button {
@@ -699,7 +859,7 @@ ApplicationWindow {
                     text: "Back"
                     visible: setupWindow.currentStep > 0 && setupWindow.currentStep < 3
                     enabled: !setupWindow.isBusy
-                    implicitHeight: 36
+                    implicitHeight: 34
                     leftPadding: 14
                     rightPadding: 14
                     onClicked: setupWindow.currentStep = Math.max(0, setupWindow.currentStep - 1)
@@ -714,9 +874,9 @@ ApplicationWindow {
                     }
 
                     background: Rectangle {
-                        radius: Theme.smallRadius
+                        radius: 8
                         color: backBtn.down ? Theme.buttonPressed : (backBtn.hovered ? Theme.buttonHovered : Theme.secondBackground)
-                        border.color: Theme.separator
+                        border.color: Theme.cardBorder
                         border.width: 1
                     }
                 }
@@ -726,25 +886,23 @@ ApplicationWindow {
                     text: "Skip for now"
                     visible: setupWindow.currentStep === 2
                     enabled: !setupWindow.isBusy
-                    implicitHeight: 36
-                    leftPadding: 14
-                    rightPadding: 14
+                    implicitHeight: 34
+                    leftPadding: 10
+                    rightPadding: 10
                     onClicked: setupWindow.skipAiSetup()
 
                     contentItem: Text {
                         text: skipBtn.text
                         font.family: Theme.fontFamily
                         font.pixelSize: 13
-                        color: Theme.disabledText
+                        color: skipBtn.hovered ? Theme.text : Theme.disabledText
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
 
                     background: Rectangle {
-                        radius: Theme.smallRadius
-                        color: skipBtn.down ? Theme.buttonPressed : (skipBtn.hovered ? Theme.buttonHovered : Theme.secondBackground)
-                        border.color: Theme.separator
-                        border.width: 1
+                        radius: 8
+                        color: skipBtn.hovered ? Theme.alternateBackground : "transparent"
                     }
                 }
 
@@ -760,7 +918,7 @@ ApplicationWindow {
                                 ? (setupWindow.isBusy ? "Downloading..." : "Download & Continue")
                                 : "Start Using Odyssey"))
                     enabled: !setupWindow.isBusy
-                    implicitHeight: 36
+                    implicitHeight: 34
                     leftPadding: 18
                     rightPadding: 18
                     onClicked: {
@@ -784,10 +942,29 @@ ApplicationWindow {
                     }
 
                     background: Rectangle {
-                        radius: Theme.smallRadius
+                        radius: 8
                         color: !nextBtn.enabled
                             ? Theme.alternateBackground
                             : (nextBtn.down ? Theme.highlightPressed : Theme.highlight)
+                    }
+                }
+            }
+
+            // Centered macOS-style step indicator dots
+            Row {
+                anchors.centerIn: parent
+                spacing: 7
+                Repeater {
+                    model: 4
+                    delegate: Rectangle {
+                        property bool active: setupWindow.currentStep === index
+                        width: active ? 20 : 7
+                        height: 7
+                        radius: 3.5
+                        color: active
+                            ? Theme.highlight
+                            : (setupWindow.currentStep > index ? Qt.rgba(Theme.highlight.r, Theme.highlight.g, Theme.highlight.b, 0.45) : Theme.separator)
+                        Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                     }
                 }
             }
