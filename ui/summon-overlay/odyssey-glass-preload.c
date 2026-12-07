@@ -15,7 +15,12 @@
 struct wl_display;
 struct wl_proxy;
 struct wl_object;
-struct wl_array;
+
+struct wl_array {
+    size_t size;
+    size_t alloc;
+    void *data;
+};
 
 struct wl_message {
     const char *name;
@@ -149,14 +154,30 @@ static const struct wl_interface cutefish_window_hints_iface = {
     cutefish_hints_events,
 };
 
+static void *g_wl_handle = NULL;
+
+static void *resolve_wl_sym(const char *name) {
+    void *sym = dlsym(RTLD_NEXT, name);
+    if (sym) {
+        return sym;
+    }
+    if (!g_wl_handle) {
+        g_wl_handle = dlopen("libwayland-client.so.0", RTLD_LAZY | RTLD_NOLOAD);
+        if (!g_wl_handle) {
+            g_wl_handle = dlopen("libwayland-client.so.0", RTLD_LAZY);
+        }
+    }
+    return g_wl_handle ? dlsym(g_wl_handle, name) : NULL;
+}
+
 static void init_syms(void) {
     if (!real_marshal_array) {
-        real_marshal_array = (fn_wl_proxy_marshal_array_flags)dlsym(RTLD_NEXT, "wl_proxy_marshal_array_flags");
-        real_get_class = (fn_wl_proxy_get_class)dlsym(RTLD_NEXT, "wl_proxy_get_class");
-        real_add_listener = (fn_wl_proxy_add_listener)dlsym(RTLD_NEXT, "wl_proxy_add_listener");
-        real_roundtrip = (fn_wl_display_roundtrip)dlsym(RTLD_NEXT, "wl_display_roundtrip");
-        real_wl_registry_iface = (const struct wl_interface *)dlsym(RTLD_NEXT, "wl_registry_interface");
-        real_wl_surface_iface = (const struct wl_interface *)dlsym(RTLD_NEXT, "wl_surface_interface");
+        real_marshal_array = (fn_wl_proxy_marshal_array_flags)resolve_wl_sym("wl_proxy_marshal_array_flags");
+        real_get_class = (fn_wl_proxy_get_class)resolve_wl_sym("wl_proxy_get_class");
+        real_add_listener = (fn_wl_proxy_add_listener)resolve_wl_sym("wl_proxy_add_listener");
+        real_roundtrip = (fn_wl_display_roundtrip)resolve_wl_sym("wl_display_roundtrip");
+        real_wl_registry_iface = (const struct wl_interface *)resolve_wl_sym("wl_registry_interface");
+        real_wl_surface_iface = (const struct wl_interface *)resolve_wl_sym("wl_surface_interface");
         if (real_wl_surface_iface) {
             blur_types_o[0] = real_wl_surface_iface;
             blur_types_oiiiii[0] = real_wl_surface_iface;
@@ -221,6 +242,21 @@ static void apply_cutefish_glass(struct wl_proxy *surface) {
         real_marshal_array(g_hints_mgr, 2, NULL, 1, 0, a); /* set_always_on_top */
         a[1].u = 0;
         real_marshal_array(g_hints_mgr, 11, NULL, 1, 0, a); /* set_shadow(0) */
+
+        /* Non-empty unclosed body_shape suppresses Cutefish's default 1px dark window outline. */
+        int32_t shape_words[12] = {
+            0, 0, 0,
+            1, 660 << 8, 0,
+            1, 660 << 8, 94 << 8,
+            1, 0, 94 << 8,
+        };
+        struct wl_array shape_arr = {
+            .size = sizeof(shape_words),
+            .alloc = sizeof(shape_words),
+            .data = shape_words,
+        };
+        a[1].a = &shape_arr;
+        real_marshal_array(g_hints_mgr, 9, NULL, 1, 0, a); /* set_body_shape */
     }
 
     if (g_blur_mgr) {
@@ -239,8 +275,8 @@ static void apply_cutefish_glass(struct wl_proxy *surface) {
 
         union wl_argument r[2];
         r[0].o = (struct wl_object *)surface;
-        r[1].f = 0;
-        real_marshal_array(g_blur_mgr, 11, NULL, 1, 0, r); /* set_glass_rim(0) */
+        r[1].f = 256;
+        real_marshal_array(g_blur_mgr, 11, NULL, 1, 0, r); /* set_glass_rim(1.0) */
     }
 }
 
@@ -269,7 +305,7 @@ static void handle_xdg_surface_hook(union wl_argument *args) {
 
 struct wl_display *wl_display_connect(const char *name) {
     if (!real_connect) {
-        real_connect = (fn_wl_display_connect)dlsym(RTLD_NEXT, "wl_display_connect");
+        real_connect = (fn_wl_display_connect)resolve_wl_sym("wl_display_connect");
     }
     struct wl_display *d = real_connect ? real_connect(name) : NULL;
     if (d) {
@@ -284,7 +320,7 @@ struct wl_display *wl_display_connect(const char *name) {
 
 struct wl_display *wl_display_connect_to_fd(int fd) {
     if (!real_connect_fd) {
-        real_connect_fd = (fn_wl_display_connect_to_fd)dlsym(RTLD_NEXT, "wl_display_connect_to_fd");
+        real_connect_fd = (fn_wl_display_connect_to_fd)resolve_wl_sym("wl_display_connect_to_fd");
     }
     struct wl_display *d = real_connect_fd ? real_connect_fd(fd) : NULL;
     if (d) {
