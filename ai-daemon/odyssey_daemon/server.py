@@ -22,6 +22,7 @@ from .tools import (
     _SITE_SHORTCUTS,
     _handle_install_appimage,
     _handle_set_dark_mode,
+    _resolve_app,
     ToolRegistry,
     build_default_registry,
     capture_screen,
@@ -269,6 +270,126 @@ def _resolve_url_tool_fallback(prompt: str, tool_calls: List[Dict[str, Any]]) ->
     return rewritten
 
 
+_MULTI_STEP_RE = re.compile(r"\b(and then|then|after that|also|while|because|summarize|explain|write|draft)\b")
+_TOGGLE_THEME_RE = re.compile(r"^(?:please\s+)?(?:toggle|switch)\s+(?:the\s+)?(?:dark\s+mode|theme|appearance)$")
+_OPEN_APP_RE = re.compile(r"^(?:please\s+)?(?:open|launch|start|run)\s+(.+?)(?:\s+app(?:lication)?)?$")
+_CLOSE_APP_RE = re.compile(r"^(?:please\s+)?(?:close|quit|kill|exit|stop)\s+(.+?)(?:\s+app(?:lication)?)?$")
+_BRIGHTNESS_RE = re.compile(
+    r"^(?:please\s+)?(?:set\s+)?(?:screen\s+)?brightness(?:\s+(?:to|at))?\s+(\d{1,3})\s*%?$"
+)
+_WIFI_ON_RE = re.compile(r"^(?:please\s+)?(?:turn\s+on|enable|connect)\s+wi-?fi$")
+_WIFI_OFF_RE = re.compile(r"^(?:please\s+)?(?:turn\s+off|disable|disconnect)\s+wi-?fi$")
+
+
+def _try_fast_path_tool_calls(
+    prompt: str,
+    session_entries: List[Dict[str, Any]],
+    current_theme: str,
+) -> List[Dict[str, Any]]:
+    """Resolve clear single-intent OS commands deterministically without invoking the LLM."""
+    cleaned = re.sub(r"[.!?,]+$", "", prompt.strip()).strip()
+    lowered = cleaned.lower()
+    if not lowered or lowered.startswith(_QUESTION_PREFIXES) or "?" in prompt:
+        return []
+    if _MULTI_STEP_RE.search(lowered):
+        return []
+
+    if _TOGGLE_THEME_RE.match(lowered):
+        return [{"function": {"name": "set_dark_mode", "arguments": json.dumps({"enabled": current_theme != "dark"})}}]
+
+    theme_calls = _resolve_theme_tool_fallback(cleaned, session_entries, [], current_theme)
+    if theme_calls:
+        return theme_calls
+
+    url_calls = _resolve_url_tool_fallback(cleaned, [])
+    if url_calls:
+        return url_calls
+
+    m_bright = _BRIGHTNESS_RE.match(lowered)
+    if m_bright:
+        pct = max(0, min(100, int(m_bright.group(1))))
+        return [{"function": {"name": "set_brightness", "arguments": json.dumps({"percent": pct})}}]
+
+    if _WIFI_ON_RE.match(lowered):
+        return [{"function": {"name": "toggle_wifi", "arguments": json.dumps({"enabled": True})}}]
+    if _WIFI_OFF_RE.match(lowered):
+        return [{"function": {"name": "toggle_wifi", "arguments": json.dumps({"enabled": False})}}]
+
+    m_open = _OPEN_APP_RE.match(lowered)
+    if m_open:
+        candidate = m_open.group(1).strip()
+        if candidate and _resolve_app(candidate) is not None:
+            return [{"function": {"name": "open_app", "arguments": json.dumps({"app_name": candidate})}}]
+
+    m_close = _CLOSE_APP_RE.match(lowered)
+    if m_close:
+        candidate = m_close.group(1).strip()
+        if candidate and _resolve_app(candidate) is not None:
+            return [{"function": {"name": "close_app", "arguments": json.dumps({"app_name": candidate})}}]
+
+    return []
+
+
+_MULTI_STEP_RE = re.compile(r"\b(and then|then|after that|also|while|because|summarize|explain|write|draft)\b")
+_TOGGLE_THEME_RE = re.compile(r"^(?:please\s+)?(?:toggle|switch)\s+(?:the\s+)?(?:dark\s+mode|theme|appearance)$")
+_OPEN_APP_RE = re.compile(r"^(?:please\s+)?(?:open|launch|start|run)\s+(.+?)(?:\s+app(?:lication)?)?$")
+_CLOSE_APP_RE = re.compile(r"^(?:please\s+)?(?:close|quit|kill|exit|stop)\s+(.+?)(?:\s+app(?:lication)?)?$")
+_BRIGHTNESS_RE = re.compile(
+    r"^(?:please\s+)?(?:set\s+)?(?:screen\s+)?brightness(?:\s+(?:to|at))?\s+(\d{1,3})\s*%?$"
+)
+_WIFI_ON_RE = re.compile(r"^(?:please\s+)?(?:turn\s+on|enable|connect)\s+wi-?fi$")
+_WIFI_OFF_RE = re.compile(r"^(?:please\s+)?(?:turn\s+off|disable|disconnect)\s+wi-?fi$")
+
+
+def _try_fast_path_tool_calls(
+    prompt: str,
+    session_entries: List[Dict[str, Any]],
+    current_theme: str,
+) -> List[Dict[str, Any]]:
+    """Resolve clear single-intent OS commands deterministically without invoking the LLM."""
+    cleaned = re.sub(r"[.!?,]+$", "", prompt.strip()).strip()
+    lowered = cleaned.lower()
+    if not lowered or lowered.startswith(_QUESTION_PREFIXES) or "?" in prompt:
+        return []
+    if _MULTI_STEP_RE.search(lowered):
+        return []
+
+    if _TOGGLE_THEME_RE.match(lowered):
+        return [{"function": {"name": "set_dark_mode", "arguments": json.dumps({"enabled": current_theme != "dark"})}}]
+
+    theme_calls = _resolve_theme_tool_fallback(cleaned, session_entries, [], current_theme)
+    if theme_calls:
+        return theme_calls
+
+    url_calls = _resolve_url_tool_fallback(cleaned, [])
+    if url_calls:
+        return url_calls
+
+    m_bright = _BRIGHTNESS_RE.match(lowered)
+    if m_bright:
+        pct = max(0, min(100, int(m_bright.group(1))))
+        return [{"function": {"name": "set_brightness", "arguments": json.dumps({"percent": pct})}}]
+
+    if _WIFI_ON_RE.match(lowered):
+        return [{"function": {"name": "toggle_wifi", "arguments": json.dumps({"enabled": True})}}]
+    if _WIFI_OFF_RE.match(lowered):
+        return [{"function": {"name": "toggle_wifi", "arguments": json.dumps({"enabled": False})}}]
+
+    m_open = _OPEN_APP_RE.match(lowered)
+    if m_open:
+        candidate = m_open.group(1).strip()
+        if candidate and _resolve_app(candidate) is not None:
+            return [{"function": {"name": "open_app", "arguments": json.dumps({"app_name": candidate})}}]
+
+    m_close = _CLOSE_APP_RE.match(lowered)
+    if m_close:
+        candidate = m_close.group(1).strip()
+        if candidate and _resolve_app(candidate) is not None:
+            return [{"function": {"name": "close_app", "arguments": json.dumps({"app_name": candidate})}}]
+
+    return []
+
+
 class OdysseyAgentService:
     """Coordinates model inference, tool calls, and permission checks."""
 
@@ -344,6 +465,33 @@ class OdysseyAgentService:
         prior_entries = self.history.get_session(session_id)
         self.history.append(session_id=session_id, role="user", content=prompt)
 
+        fast_path_calls = (
+            _try_fast_path_tool_calls(prompt, prior_entries, _detect_current_theme())
+            if not include_screen and not screen_attached
+            else []
+        )
+        if fast_path_calls:
+            tool_results = self._execute_tool_calls(fast_path_calls)
+            reply_text = summarize_tool_results(tool_results)
+            self.history.append(
+                session_id=session_id,
+                role="assistant",
+                content=reply_text,
+                model=self.models.active_model.name,
+                tool_results=tool_results,
+            )
+            return {
+                "session_id": session_id,
+                "reply": reply_text,
+                "thinking": "",
+                "model": self.models.active_model.name,
+                "state": self.models.status_snapshot(),
+                "tool_results": tool_results,
+                "screen_attached": screen_attached,
+                "screen_mode": screen_mode,
+                "fast_path": True,
+            }
+
         offer_tools = (
             _should_offer_tools(prompt, prior_entries)
             if not screen_attached or any(kw in prompt.lower() for kw in _SYSTEM_KEYWORDS)
@@ -374,34 +522,7 @@ class OdysseyAgentService:
             )
         )
         fallback_applied = raw_tool_calls != original_tool_calls
-        tool_results: List[Dict[str, Any]] = []
-
-        for tool_call in raw_tool_calls:
-            fn = tool_call.get("function") or {}
-            tool_name = str(fn.get("name", ""))
-            raw_args = fn.get("arguments", "{}")
-            try:
-                parsed_args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
-            except (ValueError, TypeError):
-                parsed_args = {}
-
-            decision = self.gate.evaluate(tool_name, parsed_args)
-            if decision.allowed:
-                output = self.registry.execute(tool_name, parsed_args, dry_run=self.config.dry_run)
-                self.gate.record_audit(tool_name, parsed_args, status="executed")
-                tool_results.append({"tool": tool_name, "status": "executed", "output": output})
-            elif decision.requires_confirmation:
-                tool_results.append(
-                    {
-                        "tool": tool_name,
-                        "status": "confirmation_required",
-                        "confirmation_id": decision.confirmation_id,
-                        "reason": decision.reason,
-                        "arguments": parsed_args,
-                    }
-                )
-            else:
-                tool_results.append({"tool": tool_name, "status": "blocked", "reason": decision.reason})
+        tool_results = self._execute_tool_calls(raw_tool_calls)
 
         raw_reply = str(message.get("content") or "").strip()
         reply_text, thinking_text = strip_think_tags(raw_reply)
@@ -460,6 +581,37 @@ class OdysseyAgentService:
             "screen_attached": screen_attached,
             "screen_mode": screen_mode,
         }
+
+    def _execute_tool_calls(self, raw_tool_calls: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Evaluate permissions and execute each requested tool call."""
+        tool_results: List[Dict[str, Any]] = []
+        for tool_call in raw_tool_calls:
+            fn = tool_call.get("function") or {}
+            tool_name = str(fn.get("name", ""))
+            raw_args = fn.get("arguments", "{}")
+            try:
+                parsed_args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+            except (ValueError, TypeError):
+                parsed_args = {}
+
+            decision = self.gate.evaluate(tool_name, parsed_args)
+            if decision.allowed:
+                output = self.registry.execute(tool_name, parsed_args, dry_run=self.config.dry_run)
+                self.gate.record_audit(tool_name, parsed_args, status="executed")
+                tool_results.append({"tool": tool_name, "status": "executed", "output": output})
+            elif decision.requires_confirmation:
+                tool_results.append(
+                    {
+                        "tool": tool_name,
+                        "status": "confirmation_required",
+                        "confirmation_id": decision.confirmation_id,
+                        "reason": decision.reason,
+                        "arguments": parsed_args,
+                    }
+                )
+            else:
+                tool_results.append({"tool": tool_name, "status": "blocked", "reason": decision.reason})
+        return tool_results
 
     def handle_open_app(self, body: Dict[str, Any]) -> Dict[str, Any]:
         """Launch a desktop app directly without invoking the LLM."""

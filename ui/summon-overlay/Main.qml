@@ -135,7 +135,7 @@ Window {
         root.replyPreview = "";
         root.pendingConfirmation = null;
         root.modelState = "waking";
-        root.loadingMessage = root.thinkMode ? "Thinking deeply..." : "Thinking...";
+        root.loadingMessage = root.thinkMode ? "Thinking deeply..." : "Working...";
         var xhr = new XMLHttpRequest();
         xhr.open("POST", daemonUrl + "/chat");
         xhr.setRequestHeader("Content-Type", "application/json");

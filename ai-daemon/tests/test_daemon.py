@@ -966,6 +966,71 @@ class TestToolsAndModelManager(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
 
+    def test_fast_path_command_router_skips_llm(self) -> None:
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cfg = load_config(hardware_path=Path("/nonexistent/hardware.json"), dry_run=True)
+            cfg.history_path = Path(tmpdir) / "history.jsonl"
+            cfg.audit_log_path = Path(tmpdir) / "audit.jsonl"
+            service = OdysseyAgentService(cfg)
+
+            with mock.patch("odyssey_daemon.server._detect_current_theme", return_value="light"), mock.patch.object(
+                service.models, "chat_completion", side_effect=AssertionError("LLM should not be called")
+            ):
+                res = service.handle_chat({"prompt": "switch to dark mode"})
+                self.assertTrue(res.get("fast_path"))
+                self.assertEqual(res["thinking"], "")
+                self.assertEqual(res["tool_results"][0]["tool"], "set_dark_mode")
+                self.assertEqual(res["tool_results"][0]["output"]["dark_mode"], True)
+
+                res_url = service.handle_chat({"prompt": "open youtube"})
+                self.assertTrue(res_url.get("fast_path"))
+                self.assertEqual(res_url["tool_results"][0]["tool"], "open_url")
+                self.assertEqual(res_url["tool_results"][0]["output"]["url"], "https://www.youtube.com")
+
+                res_bright = service.handle_chat({"prompt": "set brightness to 70%"})
+                self.assertTrue(res_bright.get("fast_path"))
+                self.assertEqual(res_bright["tool_results"][0]["tool"], "set_brightness")
+                self.assertEqual(res_bright["tool_results"][0]["output"]["brightness_percent"], 70)
+
+                res_wifi = service.handle_chat({"prompt": "turn off wifi"})
+                self.assertTrue(res_wifi.get("fast_path"))
+                self.assertEqual(res_wifi["tool_results"][0]["tool"], "toggle_wifi")
+                self.assertEqual(res_wifi["tool_results"][0]["status"], "confirmation_required")
+                self.assertEqual(res_wifi["tool_results"][0]["arguments"]["enabled"], False)
+
+            with mock.patch("odyssey_daemon.server._detect_current_theme", return_value="dark"), mock.patch.object(
+                service.models, "chat_completion", side_effect=AssertionError("LLM should not be called")
+            ):
+                res_toggle = service.handle_chat({"prompt": "toggle dark mode"})
+                self.assertTrue(res_toggle.get("fast_path"))
+                self.assertEqual(res_toggle["tool_results"][0]["tool"], "set_dark_mode")
+                self.assertEqual(res_toggle["tool_results"][0]["output"]["dark_mode"], False)
+
+            with mock.patch("odyssey_daemon.server._resolve_app", return_value=object()), mock.patch.object(
+                service.models, "chat_completion", side_effect=AssertionError("LLM should not be called")
+            ):
+                res_app = service.handle_chat({"prompt": "open terminal"})
+                self.assertTrue(res_app.get("fast_path"))
+                self.assertEqual(res_app["tool_results"][0]["tool"], "open_app")
+                self.assertEqual(res_app["tool_results"][0]["output"]["app_name"], "terminal")
+
+            # Questions, multi-step requests, and screen-attached prompts must still route to the LLM.
+            for non_fast in (
+                {"prompt": "Why is the sky blue?"},
+                {"prompt": "open terminal and then explain how bash works"},
+                {"prompt": "switch to dark mode", "include_screen": True, "screen_image_b64": ""},
+            ):
+                with mock.patch.object(
+                    service.models,
+                    "chat_completion",
+                    return_value={"choices": [{"message": {"content": "LLM reply"}}]},
+                ) as mocked_llm:
+                    out = service.handle_chat(non_fast)
+                    self.assertFalse(out.get("fast_path", False))
+                    mocked_llm.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()
