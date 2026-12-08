@@ -1,0 +1,137 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      font-family: "Unbounded", sans-serif;
+    }
+    .lw-beat {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .lw-topo {
+      position: absolute;
+      inset: 0;
+      opacity: 0.22;
+      pointer-events: none;
+    }
+    #lw-beat-1 {
+      background: radial-gradient(circle at 50% 50%, #003427 0%, #011c15 78%);
+    }
+    #lw-beat-2 {
+      background: radial-gradient(circle at 50% 50%, #047857 0%, #003427 78%);
+    }
+    .lw-word {
+      position: relative;
+      font-family: "Unbounded", sans-serif;
+      font-size: 108px;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      color: #fbf7ec;
+    }
+    #lw-word-2 {
+      color: #e1b12c;
+    }
+    #lw-proof {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(165deg, #003427 0%, #09523e 45%, #d6b262 84%, #f2e2a9 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #lw-stage {
+      width: 1440px;
+      height: 900px;
+      margin-top: 60px;
+      border-radius: 18px;
+      overflow: hidden;
+      border: 1px solid rgba(225, 177, 44, 0.35);
+      box-shadow: 0 36px 90px rgba(1, 28, 21, 0.55);
+    }
+    #lw-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    #lw-caption {
+      position: absolute;
+      top: 58px;
+      left: 192px;
+      right: 192px;
+      display: flex;
+      justify-content: center;
+    }
+    .lw-pill {
+      font-family: "Unbounded", sans-serif;
+      font-size: 38px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #003427;
+      background: rgba(251, 247, 236, 0.94);
+      border: 1px solid rgba(225, 177, 44, 0.45);
+      padding: 12px 28px;
+      border-radius: 12px;
+      box-shadow: 0 12px 32px rgba(1, 28, 21, 0.25);
+    }
+  </style>
+
+  <div id="root" data-composition-id="lightweight-hardware" data-width="1920" data-height="1080">
+    <div id="lw-beat-1" class="lw-beat clip" data-start="0" data-duration="1.034">
+      <svg class="lw-topo" viewBox="0 0 1920 1080" fill="none">
+        <circle cx="460" cy="400" r="280" stroke="#047857" stroke-width="1.4"/>
+        <circle cx="460" cy="400" r="460" stroke="#047857" stroke-width="1.1"/>
+      </svg>
+      <div id="lw-word-1" class="lw-word">Old laptop?</div>
+    </div>
+    <div id="lw-beat-2" class="lw-beat clip" data-start="1.034" data-duration="0.933">
+      <svg class="lw-topo" viewBox="0 0 1920 1080" fill="none">
+        <circle cx="1440" cy="640" r="280" stroke="#E1B12C" stroke-width="1.3"/>
+        <circle cx="1440" cy="640" r="460" stroke="#F2E2A9" stroke-width="1"/>
+      </svg>
+      <div id="lw-word-2" class="lw-word">Runs light.</div>
+    </div>
+    <div id="lw-proof" class="clip" data-start="1.967" data-duration="2.167">
+      <div id="lw-stage">
+        <img id="lw-img" src="assets/shots/setup-wizard.png" alt="Odyssey Setup Wizard" />
+      </div>
+      <div id="lw-caption">
+        <div id="lw-pill-text" class="lw-pill">Runs light on 4 GB RAM.</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo(
+      "#lw-word-1",
+      { scale: 0.9, opacity: 0 },
+      { scale: 1, opacity: 1, duration: 0.22, ease: "power3.out" },
+      0
+    );
+    tl.fromTo(
+      "#lw-word-2",
+      { scale: 0.9, opacity: 0 },
+      { scale: 1, opacity: 1, duration: 0.22, ease: "power3.out" },
+      1.034
+    );
+    tl.fromTo(
+      "#lw-stage",
+      { scale: 0.94, y: 40, opacity: 0 },
+      { scale: 1.06, y: 0, opacity: 1, duration: 0.45, ease: "power3.out" },
+      1.967
+    );
+    tl.fromTo(
+      "#lw-pill-text",
+      { y: 16, opacity: 0 },
+      { y: 0, opacity: 1, duration: 0.28, ease: "power3.out" },
+      2.12
+    );
+    window.__timelines["lightweight-hardware"] = tl;
+  </script>
+</template>

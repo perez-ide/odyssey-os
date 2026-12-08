@@ -1,0 +1,152 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "Unbounded";
+      src: url("assets/fonts/Unbounded-700.woff2") format("woff2");
+      font-weight: 700;
+      font-style: normal;
+    }
+    @font-face {
+      font-family: "Unbounded";
+      src: url("assets/fonts/Unbounded-800.woff2") format("woff2");
+      font-weight: 800;
+      font-style: normal;
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      font-family: "Unbounded", sans-serif;
+    }
+    /* 3.667 - 6.267s: Real Cutefish Light Desktop over Deep Forest + Topography + Starfield */
+    #dab-scenic {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 50% 50%, #003427 0%, #011c15 80%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .dab-topo {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0.24;
+      pointer-events: none;
+    }
+    .dab-stars {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0.42;
+      pointer-events: none;
+    }
+    #dab-desktop-frame {
+      position: relative;
+      width: 1440px;
+      height: 900px;
+      border-radius: 18px;
+      overflow: hidden;
+      border: 1px solid rgba(225, 177, 44, 0.35);
+      box-shadow: 0 36px 90px rgba(1, 28, 21, 0.65);
+    }
+    #dab-desktop-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    /* Full-screen centered kinetic words (matching reference video's "Grow") */
+    .dab-word-scene {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #dab-w1-bg {
+      background: radial-gradient(circle at 50% 50%, #003427 0%, #011c15 78%);
+    }
+    #dab-w2-bg {
+      background: radial-gradient(circle at 50% 50%, #04543f 0%, #011c15 78%);
+    }
+    #dab-w3-bg {
+      background: radial-gradient(circle at 50% 50%, #047857 0%, #003427 78%);
+    }
+    .dab-big-word {
+      position: relative;
+      font-family: "Unbounded", sans-serif;
+      font-size: 148px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      color: #fbf7ec;
+    }
+    #dab-w3-text {
+      color: #e1b12c;
+    }
+  </style>
+
+  <div id="root" data-composition-id="desktop-and-beats" data-width="1920" data-height="1080">
+    <!-- 3.667 - 6.267s: Real Cutefish Desktop -->
+    <div id="dab-scenic" class="clip" data-start="0" data-duration="2.1">
+      <img class="dab-topo" src="assets/bg/topography/odyssey topography 04.svg" alt="" />
+      <img class="dab-stars" src="assets/bg/starfields/odyssey starfield 02.svg" alt="" />
+      <div id="dab-desktop-frame">
+        <img id="dab-desktop-img" src="assets/shots/desktop-light.png" alt="Odyssey OS Desktop" />
+      </div>
+    </div>
+
+    <!-- 6.267 - 7.267s: Full-screen centered "Simple." -->
+    <div id="dab-w1-bg" class="dab-word-scene clip" data-start="2.1" data-duration="1.05">
+      <img class="dab-stars" src="assets/bg/starfields/odyssey starfield 03.svg" alt="" />
+      <img class="dab-topo" src="assets/bg/topography/odyssey topography 05.svg" alt="" />
+      <div id="dab-w1-text" class="dab-big-word">Simple.</div>
+    </div>
+
+    <!-- 7.267 - 8.267s: Full-screen centered "Private." -->
+    <div id="dab-w2-bg" class="dab-word-scene clip" data-start="3.15" data-duration="1.25">
+      <img class="dab-stars" src="assets/bg/starfields/odyssey starfield 04.svg" alt="" />
+      <img class="dab-topo" src="assets/bg/topography/odyssey topography 06.svg" alt="" />
+      <div id="dab-w2-text" class="dab-big-word">Private.</div>
+    </div>
+
+    <!-- 8.267 - 9.200s: Full-screen centered "Yours." -->
+    <div id="dab-w3-bg" class="dab-word-scene clip" data-start="4.4" data-duration="0.7">
+      <img class="dab-topo" src="assets/bg/topography/odyssey topography 07.svg" alt="" />
+      <div id="dab-w3-text" class="dab-big-word">Yours.</div>
+    </div>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo(
+      "#dab-desktop-frame",
+      { y: 60, scale: 0.94, opacity: 0.4 },
+      { y: 0, scale: 1.02, opacity: 1, duration: 1.9, ease: "power2.out" },
+      0
+    );
+    tl.fromTo(
+      "#dab-w1-text",
+      { scale: 0.88, opacity: 0 },
+      { scale: 1.04, opacity: 1, duration: 0.42, ease: "power3.out" },
+      2.1
+    );
+    tl.fromTo(
+      "#dab-w2-text",
+      { scale: 0.88, opacity: 0 },
+      { scale: 1.04, opacity: 1, duration: 0.42, ease: "power3.out" },
+      3.15
+    );
+    tl.fromTo(
+      "#dab-w3-text",
+      { scale: 0.88, opacity: 0 },
+      { scale: 1.04, opacity: 1, duration: 0.42, ease: "power3.out" },
+      4.4
+    );
+    window.__timelines["desktop-and-beats"] = tl;
+  </script>
+</template>

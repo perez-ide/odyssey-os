@@ -1,0 +1,151 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "Manrope";
+      src: url("assets/fonts/Manrope-400-700-0.woff2") format("woff2");
+      font-weight: 400 700;
+      font-style: normal;
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #011c15;
+      font-family: "Manrope", sans-serif;
+    }
+    #summon-stage {
+      position: absolute;
+      inset: 0;
+      transform-origin: 50% 45%;
+    }
+    #summon-img {
+      width: 1920px;
+      height: 1080px;
+      object-fit: cover;
+      object-position: 50% 44%;
+      display: block;
+    }
+    #summon-typed-box {
+      position: absolute;
+      left: 650px;
+      top: 478px;
+      width: 560px;
+      height: 36px;
+      display: flex;
+      align-items: center;
+      pointer-events: none;
+    }
+    #summon-typed-text {
+      font-family: "Manrope", sans-serif;
+      font-size: 21px;
+      font-weight: 600;
+      color: #1e293b;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+      overflow: hidden;
+      width: 0px;
+    }
+    #summon-caret {
+      width: 2px;
+      height: 22px;
+      background: #003427;
+      margin-left: 2px;
+    }
+    #summon-dark-payoff {
+      position: absolute;
+      inset: 0;
+      background: #011c15;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #summon-dark-stage {
+      position: relative;
+      width: 1920px;
+      height: 1080px;
+      transform-origin: 50% 45%;
+    }
+    #summon-dark-app {
+      width: 1920px;
+      height: 1080px;
+      object-fit: cover;
+      object-position: 50% 44%;
+      display: block;
+    }
+    #summon-dark-typed-box {
+      position: absolute;
+      left: 650px;
+      top: 478px;
+      width: 560px;
+      height: 36px;
+      display: flex;
+      align-items: center;
+      pointer-events: none;
+    }
+    #summon-dark-cmd {
+      font-family: "Manrope", sans-serif;
+      font-size: 21px;
+      font-weight: 600;
+      color: #ffffff;
+      letter-spacing: -0.01em;
+    }
+  </style>
+
+  <div id="root" data-composition-id="summon-dark-mode" data-width="1920" data-height="1080">
+    <!-- 9.050 - 13.290s: Close-up on Light File Manager + Spotlight, pan right while typing -->
+    <div id="summon-stage" class="clip" data-start="0" data-duration="4.24">
+      <img id="summon-img" src="assets/shots/fm-light-summon.png" alt="Odyssey File Manager Light + Summon" />
+      <div id="summon-typed-box">
+        <span id="summon-typed-text">change to dark mode</span>
+        <span id="summon-caret"></span>
+      </div>
+    </div>
+
+    <!-- 13.290 - 14.490s: Flip to Dark File Manager + Spotlight, zoom out to full screen -->
+    <div id="summon-dark-payoff" class="clip" data-start="4.24" data-duration="1.2">
+      <div id="summon-dark-stage">
+        <img id="summon-dark-app" src="assets/shots/fm-dark-summon.png" alt="Odyssey File Manager Dark + Summon" />
+        <div id="summon-dark-typed-box">
+          <span id="summon-dark-cmd">change to dark mode</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    // Close-up on left edge of Spotlight capsule, panning right as text is typed
+    tl.fromTo(
+      "#summon-stage",
+      { scale: 2.6, x: 560, y: 18 },
+      { scale: 2.6, x: 120, y: 18, duration: 3.4, ease: "power1.inOut" },
+      0.35
+    );
+    tl.fromTo(
+      "#summon-typed-text",
+      { width: 0 },
+      { width: 224, duration: 2.8, ease: "steps(19)" },
+      0.55
+    );
+    tl.fromTo(
+      "#summon-caret",
+      { opacity: 1 },
+      { opacity: 0.15, duration: 0.35, repeat: 8, yoyo: true, ease: "none" },
+      0.35
+    );
+    // At 4.24s (13.29s beat drop): Switch to Dark Mode File Manager + Spotlight & zoom out to 1.0x
+    tl.fromTo(
+      "#summon-dark-payoff",
+      { opacity: 0 },
+      { opacity: 1, duration: 0.08, ease: "none" },
+      4.24
+    );
+    tl.fromTo(
+      "#summon-dark-stage",
+      { scale: 2.2, x: 90, y: 12 },
+      { scale: 1.0, x: 0, y: 0, duration: 0.65, ease: "power3.out" },
+      4.24
+    );
+    window.__timelines["summon-dark-mode"] = tl;
+  </script>
+</template>

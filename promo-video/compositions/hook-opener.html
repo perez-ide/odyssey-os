@@ -1,0 +1,131 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      font-family: "Unbounded", sans-serif;
+    }
+    #hook-paper {
+      position: absolute;
+      inset: 0;
+      background: #fbf7ec;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+    }
+    #hook-topo {
+      position: absolute;
+      inset: 0;
+      opacity: 0.14;
+      pointer-events: none;
+    }
+    #hook-brush {
+      position: absolute;
+      width: 1180px;
+      height: 240px;
+      background: radial-gradient(ellipse at center, rgba(242, 226, 169, 0.72) 0%, rgba(207, 227, 216, 0.25) 55%, transparent 78%);
+      filter: blur(18px);
+    }
+    #hook-headline {
+      position: relative;
+      font-family: "Unbounded", sans-serif;
+      font-size: 86px;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      color: #003427;
+      text-align: center;
+      padding: 0 192px;
+    }
+    #hook-flare {
+      position: relative;
+      width: 420px;
+      height: 28px;
+    }
+    #hook-reveal {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 50% 50%, #003427 0%, #011c15 78%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+    }
+    #hook-reveal-topo {
+      position: absolute;
+      inset: 0;
+      opacity: 0.22;
+      pointer-events: none;
+    }
+    #hook-wordmark {
+      position: relative;
+      width: 480px;
+      height: auto;
+      display: block;
+    }
+  </style>
+
+  <div id="root" data-composition-id="hook-opener" data-width="1920" data-height="1080">
+    <div id="hook-paper" class="clip" data-start="0" data-duration="1.15">
+      <svg id="hook-topo" viewBox="0 0 1920 1080" fill="none">
+        <path d="M-120 260C280 120 640 420 1020 280C1400 140 1680 360 2040 200" stroke="#047857" stroke-width="1.5"/>
+        <path d="M-120 420C320 280 680 560 1080 410C1480 260 1720 490 2040 340" stroke="#047857" stroke-width="1.5"/>
+        <path d="M-120 620C340 480 720 740 1140 590C1560 440 1760 660 2040 520" stroke="#047857" stroke-width="1.5"/>
+        <path d="M-120 820C380 680 760 920 1180 770C1600 620 1800 840 2040 700" stroke="#047857" stroke-width="1.5"/>
+      </svg>
+      <div id="hook-brush"></div>
+      <h1 id="hook-headline" data-var-text="hookTitle">Slow, bloated OS?</h1>
+      <svg id="hook-flare" viewBox="0 0 420 28" fill="none">
+        <defs>
+          <linearGradient id="hf-grad" x1="18" y1="14" x2="420" y2="14" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#E1B12C"/>
+            <stop offset="100%" stop-color="#E1B12C" stop-opacity="0"/>
+          </linearGradient>
+        </defs>
+        <line x1="18" y1="14" x2="420" y2="14" stroke="url(#hf-grad)" stroke-width="2"/>
+        <path d="M18 0L21.2 10.8L32 14L21.2 17.2L18 28L14.8 17.2L4 14L14.8 10.8L18 0Z" fill="#E1B12C"/>
+      </svg>
+    </div>
+
+    <div id="hook-reveal" class="clip" data-start="1.067" data-duration="0.933">
+      <svg id="hook-reveal-topo" viewBox="0 0 1920 1080" fill="none">
+        <circle cx="1440" cy="480" r="240" stroke="#047857" stroke-width="1.4"/>
+        <circle cx="1440" cy="480" r="380" stroke="#047857" stroke-width="1.2"/>
+        <circle cx="1440" cy="480" r="540" stroke="#047857" stroke-width="1"/>
+        <circle cx="420" cy="760" r="280" stroke="#047857" stroke-width="1.2"/>
+      </svg>
+      <img id="hook-wordmark" src="assets/brand/odyssey-wordmark.png" alt="Odyssey OS" />
+    </div>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo(
+      "#hook-headline",
+      { opacity: 1, scale: 0.98 },
+      { opacity: 1, scale: 1, duration: 0.35, ease: "power3.out" },
+      0
+    );
+    tl.fromTo(
+      "#hook-flare",
+      { scaleX: 0.3, opacity: 0.5 },
+      { scaleX: 1, opacity: 1, duration: 0.45, ease: "power3.out" },
+      0.05
+    );
+    tl.fromTo(
+      "#hook-reveal",
+      { opacity: 0 },
+      { opacity: 1, duration: 0.1, ease: "power2.out" },
+      1.067
+    );
+    tl.fromTo(
+      "#hook-wordmark",
+      { scale: 0.9, opacity: 0 },
+      { scale: 1, opacity: 1, duration: 0.3, ease: "power3.out" },
+      1.08
+    );
+    window.__timelines["hook-opener"] = tl;
+  </script>
+</template>

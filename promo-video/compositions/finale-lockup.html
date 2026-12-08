@@ -1,0 +1,174 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "Unbounded";
+      src: url("assets/fonts/Unbounded-700.woff2") format("woff2");
+      font-weight: 700;
+      font-style: normal;
+    }
+    @font-face {
+      font-family: "Manrope";
+      src: url("assets/fonts/Manrope-400-700-0.woff2") format("woff2");
+      font-weight: 400 700;
+      font-style: normal;
+    }
+    @font-face {
+      font-family: "Cormorant Garamond";
+      src: url("assets/fonts/CormorantGaramond-Italic-0.woff2") format("woff2");
+      font-weight: 500;
+      font-style: italic;
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      font-family: "Unbounded", sans-serif;
+    }
+    .fin-ivory {
+      position: absolute;
+      inset: 0;
+      background: #fbf7ec;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 22px;
+    }
+    .fin-topo {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0.14;
+      pointer-events: none;
+    }
+    #fin-logo-full {
+      position: relative;
+      width: 680px;
+      height: auto;
+      display: block;
+    }
+    #fin-ivory-sub {
+      position: relative;
+      font-family: "Cormorant Garamond", serif;
+      font-style: italic;
+      font-size: 44px;
+      font-weight: 500;
+      color: #003427;
+    }
+    /* 32.000 - 39.500s: Midnight + Starfield + Topography, Official ODYSSEY OS Reversed + Begin the journey. + Repo */
+    #fin-dark {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 50% 48%, #003427 0%, #011c15 76%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 26px;
+    }
+    #fin-stars {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0.48;
+      pointer-events: none;
+    }
+    #fin-dark-topo {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0.24;
+      pointer-events: none;
+    }
+    #fin-rev-mask {
+      position: relative;
+      overflow: hidden;
+      width: 0px;
+    }
+    #fin-logo-rev {
+      width: 720px;
+      height: auto;
+      display: block;
+    }
+    #fin-tagline {
+      position: relative;
+      font-family: "Cormorant Garamond", serif;
+      font-style: italic;
+      font-size: 46px;
+      font-weight: 500;
+      color: #f2e2a9;
+    }
+    #fin-repo {
+      position: relative;
+      font-family: "Cormorant Garamond", serif;
+      font-style: italic;
+      font-size: 34px;
+      font-weight: 500;
+      color: #fbf7ec;
+      border: 1px solid rgba(225, 177, 44, 0.55);
+      padding: 10px 28px;
+      border-radius: 999px;
+    }
+  </style>
+
+  <div id="root" data-composition-id="finale-lockup" data-width="1920" data-height="1080">
+    <!-- 29.800 - 32.000s: Ivory + Official Full-Colour Logo + Linux for everyone. -->
+    <div id="fin-s1" class="fin-ivory clip" data-start="0" data-duration="1.6">
+      <img class="fin-topo" src="assets/bg/topography/odyssey topography 01.svg" alt="" />
+      <img id="fin-logo-full" src="assets/brand/odyssey os logo full colour.svg" alt="Odyssey OS" />
+      <div id="fin-ivory-sub">Linux for everyone.</div>
+    </div>
+
+    <!-- 32.000 - 39.500s: Midnight + Starfield + Topography + ODYSSEY OS Reversed + Begin the journey. + Repo -->
+    <div id="fin-dark" class="clip" data-start="1.6" data-duration="3.86">
+      <img id="fin-stars" src="assets/bg/starfields/odyssey starfield 01.svg" alt="" />
+      <img id="fin-dark-topo" src="assets/bg/topography/odyssey topography 01.svg" alt="" />
+      <div id="fin-rev-mask">
+        <img id="fin-logo-rev" src="assets/brand/odyssey os logo reversed.svg" alt="Odyssey OS" />
+      </div>
+      <div id="fin-tagline">Begin the journey.</div>
+      <div id="fin-repo">github.com/perez-ide/odyssey-os</div>
+    </div>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo(
+      "#fin-logo-full",
+      { scale: 0.94, opacity: 0 },
+      { scale: 1, opacity: 1, duration: 0.4, ease: "power3.out" },
+      0
+    );
+    tl.fromTo(
+      "#fin-ivory-sub",
+      { y: 12, opacity: 0 },
+      { y: 0, opacity: 1, duration: 0.35, ease: "power3.out" },
+      0.28
+    );
+    tl.fromTo(
+      "#fin-rev-mask",
+      { width: 0 },
+      { width: 720, duration: 0.5, ease: "power3.out" },
+      1.6
+    );
+    tl.fromTo(
+      "#fin-tagline",
+      { y: 12, opacity: 0 },
+      { y: 0, opacity: 1, duration: 0.35, ease: "power3.out" },
+      2.15
+    );
+    tl.fromTo(
+      "#fin-repo",
+      { y: 10, opacity: 0 },
+      { y: 0, opacity: 1, duration: 0.35, ease: "power3.out" },
+      2.7
+    );
+    window.__timelines["finale-lockup"] = tl;
+  </script>
+</template>

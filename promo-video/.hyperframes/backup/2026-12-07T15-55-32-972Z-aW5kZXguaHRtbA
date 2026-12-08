@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en" data-composition-variables="[
+    {&quot;id&quot;:&quot;introWord&quot;,&quot;type&quot;:&quot;string&quot;,&quot;label&quot;:&quot;Opener Word&quot;,&quot;default&quot;:&quot;Introducing&quot;},
+    {&quot;id&quot;:&quot;brandName&quot;,&quot;type&quot;:&quot;string&quot;,&quot;label&quot;:&quot;Brand Name&quot;,&quot;default&quot;:&quot;Odyssey OS&quot;}
+  ]">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=1920, height=1080">
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      @font-face {
+        font-family: "Unbounded";
+        src: url("assets/fonts/Unbounded-700.woff2") format("woff2");
+        font-weight: 700;
+        font-style: normal;
+      }
+      @font-face {
+        font-family: "Unbounded";
+        src: url("assets/fonts/Unbounded-800.woff2") format("woff2");
+        font-weight: 800;
+        font-style: normal;
+      }
+      @font-face {
+        font-family: "Manrope";
+        src: url("assets/fonts/Manrope-400-700-0.woff2") format("woff2");
+        font-weight: 400 700;
+        font-style: normal;
+      }
+      @font-face {
+        font-family: "Cormorant Garamond";
+        src: url("assets/fonts/CormorantGaramond-Italic-0.woff2") format("woff2");
+        font-weight: 500;
+        font-style: italic;
+      }
+      :root {
+        --midnight: #011c15;
+        --forest: #003427;
+        --emerald: #047857;
+        --ivory: #fbf7ec;
+        --champagne: #f2e2a9;
+        --gold: #e1b12c;
+        --font-display: "Unbounded", sans-serif;
+        --font-body: "Manrope", sans-serif;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: var(--ivory);
+        font-family: var(--font-body);
+      }
+      #root {
+        position: relative;
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+      }
+      .scene-host {
+        position: absolute;
+        inset: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div data-hf-id="hf-tjol" id="root" data-composition-id="main" data-start="0" data-duration="26.483" data-width="1920" data-height="1080">
+      <audio data-hf-id="hf-sg8v" id="ref-audio" class="clip" src="assets/audio/ref-bed.m4a" data-start="0" data-duration="26.483" data-track-index="0" data-hidden=""></audio>
+
+      <div data-hf-id="hf-18dc" id="intro-opener" class="scene-host" data-composition-id="intro-opener" data-composition-src="compositions/intro-opener.html" data-start="0" data-duration="3.95" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+
+      <div data-hf-id="hf-g9z6" id="desktop-and-beats" class="scene-host" data-composition-id="desktop-and-beats" data-composition-src="compositions/desktop-and-beats.html" data-start="3.95" data-duration="5.1" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+
+      <div data-hf-id="hf-9quo" id="summon-dark-mode" class="scene-host" data-composition-id="summon-dark-mode" data-composition-src="compositions/summon-dark-mode.html" data-start="9.05" data-duration="5.44" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+
+      <div data-hf-id="hf-yrwt" id="apps-showcase" class="scene-host" data-composition-id="apps-showcase" data-composition-src="compositions/apps-showcase.html" data-start="14.49" data-duration="5.5" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+
+      <div data-hf-id="hf-3uy6" id="old-laptop-and-monitor" class="scene-host" data-composition-id="old-laptop-and-monitor" data-composition-src="compositions/old-laptop-and-monitor.html" data-start="19.99" data-duration="1.033" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+
+      <div data-hf-id="hf-2p3m" id="finale-lockup" class="scene-host" data-composition-id="finale-lockup" data-composition-src="compositions/finale-lockup.html" data-start="21.023" data-duration="5.46" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      window.__timelines["main"] = gsap.timeline({ paused: true });
+    </script>
+  </body>
+</html>

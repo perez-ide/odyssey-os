@@ -1,0 +1,140 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      /* Brand Book p.19: Golden hour & deep green shadow — zero cold blues */
+      background: linear-gradient(170deg, #003427 0%, #094f3d 42%, #d8b566 78%, #f2e2a9 100%);
+      font-family: "Manrope", sans-serif;
+    }
+    #relief-halo {
+      position: absolute;
+      width: 1460px;
+      height: 820px;
+      left: 230px;
+      top: 150px;
+      background: radial-gradient(ellipse at center, rgba(242, 226, 169, 0.42) 0%, rgba(4, 120, 87, 0) 72%);
+      filter: blur(42px);
+    }
+    #relief-stage {
+      position: absolute;
+      left: 210px;
+      top: 155px;
+      width: 1500px;
+      height: 938px;
+      border-radius: 18px;
+      overflow: hidden;
+      border: 1px solid rgba(225, 177, 44, 0.35);
+      box-shadow: 0 36px 90px rgba(1, 28, 21, 0.55);
+      transform-origin: 50% 85%;
+    }
+    #relief-desktop {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    #relief-caption-wrap,
+    #relief-caption-wrap-2 {
+      position: absolute;
+      left: 192px;
+      top: 58px;
+      right: 192px;
+      display: flex;
+      justify-content: center;
+      pointer-events: none;
+    }
+    .relief-caption {
+      font-family: "Unbounded", sans-serif;
+      font-size: 40px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #003427;
+      background: rgba(251, 247, 236, 0.94);
+      border: 1px solid rgba(225, 177, 44, 0.45);
+      padding: 12px 28px;
+      border-radius: 12px;
+      box-shadow: 0 12px 32px rgba(1, 28, 21, 0.28);
+    }
+    #relief-cursor {
+      position: absolute;
+      width: 56px;
+      height: 56px;
+      left: 1280px;
+      top: 720px;
+      pointer-events: none;
+      filter: drop-shadow(0 6px 12px rgba(1, 28, 21, 0.45));
+    }
+  </style>
+
+  <div id="root" data-composition-id="desktop-relief" data-width="1920" data-height="1080">
+    <div id="relief-halo"></div>
+
+    <div id="relief-stage" class="clip" data-start="0" data-duration="4.267">
+      <img id="relief-desktop" src="assets/shots/desktop-light.png" alt="Cutefish Light Desktop" />
+    </div>
+
+    <div id="relief-caption-wrap">
+      <div id="relief-cap-1" class="relief-caption clip" data-start="0.15" data-duration="1.52">
+        Linux without the terminal.
+      </div>
+    </div>
+    <div id="relief-caption-wrap-2">
+      <div id="relief-cap-2" class="relief-caption clip" data-start="1.75" data-duration="2.45">
+        No clutter. No guesswork.
+      </div>
+    </div>
+
+    <svg id="relief-cursor" class="clip" data-start="1.65" data-duration="2.55" viewBox="0 0 32 32" fill="none">
+      <path d="M6 3L26 16.5L16.5 18.5L12 27.5L6 3Z" fill="#FBF7EC" stroke="#003427" stroke-width="2" stroke-linejoin="round"/>
+    </svg>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo(
+      "#relief-stage",
+      { y: 90, scale: 0.92, opacity: 0 },
+      { y: 0, scale: 1, opacity: 1, duration: 0.45, ease: "power3.out" },
+      0
+    );
+    tl.fromTo(
+      "#relief-cap-1",
+      { y: 18, opacity: 0 },
+      { y: 0, opacity: 1, duration: 0.25, ease: "power3.out" },
+      0.15
+    );
+    tl.fromTo(
+      "#relief-cap-1",
+      { opacity: 1 },
+      { opacity: 0, duration: 0.14, ease: "power2.in" },
+      1.5
+    );
+    tl.fromTo(
+      "#relief-stage",
+      { scale: 1, y: 0 },
+      { scale: 1.42, y: -60, duration: 0.55, ease: "power3.inOut" },
+      1.667
+    );
+    tl.fromTo(
+      "#relief-cap-2",
+      { y: 18, opacity: 0 },
+      { y: 0, opacity: 1, duration: 0.25, ease: "power3.out" },
+      1.8
+    );
+    tl.fromTo(
+      "#relief-cursor",
+      { x: 340, y: 260, opacity: 0 },
+      { x: -495, y: 245, opacity: 1, duration: 1.4, ease: "power2.inOut" },
+      1.85
+    );
+    tl.fromTo(
+      "#relief-cursor",
+      { scale: 1 },
+      { scale: 0.82, duration: 0.1, ease: "power2.in" },
+      3.95
+    );
+    window.__timelines["desktop-relief"] = tl;
+  </script>
+</template>

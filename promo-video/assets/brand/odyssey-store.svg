@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="storeGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0EA5E9"/>
+      <stop offset="100%" stop-color="#007AFF"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="28" fill="url(#storeGrad)"/>
+  <path d="M46 46 L46 40 C46 30 54 24 64 24 C74 24 82 30 82 40 L82 46" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round"/>
+  <rect x="34" y="46" width="60" height="50" rx="12" fill="#FFFFFF" fill-opacity="0.95"/>
+  <path d="M64 58 L76 65 L64 72 L52 65 Z" fill="#007AFF"/>
+  <path d="M52 68 L63 74.5 L63 86 L52 79.5 Z" fill="#38BDF8"/>
+  <path d="M76 68 L65 74.5 L65 86 L76 79.5 Z" fill="#0284C7"/>
+</svg>

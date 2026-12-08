@@ -1,0 +1,147 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: linear-gradient(165deg, #003427 0%, #09523e 45%, #d6b262 84%, #f2e2a9 100%);
+      font-family: "Manrope", sans-serif;
+    }
+    #apps-stage {
+      position: absolute;
+      left: 210px;
+      top: 150px;
+      width: 1500px;
+      height: 938px;
+      border-radius: 18px;
+      overflow: hidden;
+      border: 1px solid rgba(225, 177, 44, 0.35);
+      box-shadow: 0 36px 90px rgba(1, 28, 21, 0.55);
+      transform-origin: 24% 46%;
+    }
+    #apps-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    #apps-highlight {
+      position: absolute;
+      left: 332px;
+      top: 382px;
+      width: 175px;
+      height: 36px;
+      border-radius: 8px;
+      border: 2px solid #e1b12c;
+      background: rgba(225, 177, 44, 0.22);
+      opacity: 0;
+    }
+    #apps-cap-wrap-1,
+    #apps-cap-wrap-2 {
+      position: absolute;
+      left: 192px;
+      right: 192px;
+      top: 58px;
+      display: flex;
+      justify-content: center;
+      pointer-events: none;
+    }
+    .apps-cap {
+      font-family: "Unbounded", sans-serif;
+      font-size: 40px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #003427;
+      background: rgba(251, 247, 236, 0.94);
+      border: 1px solid rgba(225, 177, 44, 0.45);
+      padding: 12px 28px;
+      border-radius: 12px;
+      box-shadow: 0 12px 32px rgba(1, 28, 21, 0.25);
+    }
+    #apps-cursor {
+      position: absolute;
+      width: 56px;
+      height: 56px;
+      left: 960px;
+      top: 680px;
+      pointer-events: none;
+      filter: drop-shadow(0 6px 12px rgba(1, 28, 21, 0.45));
+    }
+  </style>
+
+  <div id="root" data-composition-id="apps-everywhere" data-width="1920" data-height="1080">
+    <div id="apps-stage" class="clip" data-start="0" data-duration="5.766">
+      <img id="apps-img" src="assets/shots/store-discover.png" alt="Odyssey Software Center" />
+      <div id="apps-highlight"></div>
+    </div>
+
+    <div id="apps-cap-wrap-1">
+      <div id="apps-cap-1" class="apps-cap clip" data-start="0.12" data-duration="3.45">
+        Keep your Windows apps.
+      </div>
+    </div>
+
+    <div id="apps-cap-wrap-2">
+      <div id="apps-cap-2" class="apps-cap clip" data-start="3.633" data-duration="2.1">
+        And Android too.
+      </div>
+    </div>
+
+    <svg id="apps-cursor" class="clip" data-start="0.5" data-duration="5.1" viewBox="0 0 32 32" fill="none">
+      <path d="M6 3L26 16.5L16.5 18.5L12 27.5L6 3Z" fill="#FBF7EC" stroke="#003427" stroke-width="2" stroke-linejoin="round"/>
+    </svg>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo(
+      "#apps-stage",
+      { y: 60, scale: 0.94, opacity: 0 },
+      { y: 0, scale: 1, opacity: 1, duration: 0.42, ease: "power3.out" },
+      0
+    );
+    tl.fromTo(
+      "#apps-cap-1",
+      { y: 18, opacity: 0 },
+      { y: 0, opacity: 1, duration: 0.28, ease: "power3.out" },
+      0.15
+    );
+    tl.fromTo(
+      "#apps-stage",
+      { scale: 1 },
+      { scale: 1.55, duration: 0.65, ease: "power3.inOut" },
+      1.1
+    );
+    tl.fromTo(
+      "#apps-cursor",
+      { x: 260, y: 180, opacity: 0 },
+      { x: -395, y: -120, opacity: 1, duration: 1.1, ease: "power2.inOut" },
+      1.2
+    );
+    tl.fromTo(
+      "#apps-cursor",
+      { scale: 1 },
+      { scale: 0.82, duration: 0.1, yoyo: true, repeat: 1, ease: "power2.in" },
+      2.45
+    );
+    tl.fromTo(
+      "#apps-highlight",
+      { opacity: 0 },
+      { opacity: 1, duration: 0.2, ease: "power2.out" },
+      2.5
+    );
+    tl.fromTo(
+      "#apps-cap-1",
+      { opacity: 1 },
+      { opacity: 0, duration: 0.14, ease: "power2.in" },
+      3.48
+    );
+    tl.fromTo(
+      "#apps-cap-2",
+      { y: 18, opacity: 0 },
+      { y: 0, opacity: 1, duration: 0.28, ease: "power3.out" },
+      3.65
+    );
+    window.__timelines["apps-everywhere"] = tl;
+  </script>
+</template>
