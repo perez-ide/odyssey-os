@@ -39,13 +39,15 @@ lb config \
     --debian-installer none
 
 mkdir -p config/archives config/package-lists config/packages.chroot config/hooks/normal \
+    config/includes.chroot/etc/apt/trusted.gpg.d \
     config/includes.chroot/etc/odyssey config/includes.chroot/usr/share/plymouth/themes/odyssey \
     config/includes.chroot/usr/share/odyssey
 
 # Official Cutefish 1.0 repository (Debian 13 trixie-nightly)
-curl -fsSL https://download.cutefish.org/debian/cutefish.asc -o config/archives/cutefish.key.chroot
-cp config/archives/cutefish.key.chroot config/archives/cutefish.key.binary
-echo "deb http://download.cutefish.org/debian trixie-nightly main" > config/archives/cutefish.list.chroot
+curl -fsSL https://download.cutefish.org/debian/cutefish.asc -o config/includes.chroot/etc/apt/trusted.gpg.d/cutefish.asc
+cp config/includes.chroot/etc/apt/trusted.gpg.d/cutefish.asc config/archives/cutefish.key.chroot
+cp config/includes.chroot/etc/apt/trusted.gpg.d/cutefish.asc config/archives/cutefish.key.binary
+echo "deb [signed-by=/etc/apt/trusted.gpg.d/cutefish.asc] http://download.cutefish.org/debian trixie-nightly main" > config/archives/cutefish.list.chroot
 
 cat > config/package-lists/odyssey.list.chroot <<'EOF'
 # Cutefish 1.0 Desktop
@@ -96,10 +98,9 @@ fonts-noto-color-emoji
 chromium
 vlc
 
-# Windows app compatibility (x86_64/x86 builds)
+# Windows app compatibility (x86_64/x86 builds; wine32 installed in hook after i386 arch is enabled)
 #if ARCHITECTURES amd64
 wine
-wine32
 winetricks
 #endif
 EOF
@@ -130,6 +131,7 @@ set -euo pipefail
 if [[ "$(dpkg --print-architecture)" == "amd64" ]]; then
     dpkg --add-architecture i386
     apt-get update
+    apt-get install -y --no-install-recommends wine32 || true
 fi
 
 systemctl enable cutefish-dm.service
