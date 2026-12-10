@@ -56,7 +56,7 @@ jobs:
       - name: Install live-build
         run: |
           sudo apt-get update
-          sudo apt-get install -y live-build debootstrap xorriso squashfs-tools
+          sudo apt-get install -y live-build debootstrap xorriso squashfs-tools debian-archive-keyring
 
       - name: Build Odyssey OS x86-64 ISO
         run: sudo ./image/build-iso.sh
