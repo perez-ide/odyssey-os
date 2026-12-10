@@ -33,7 +33,6 @@ lb config \
     --mirror-chroot "http://deb.debian.org/debian" \
     --mirror-binary "http://deb.debian.org/debian" \
     --security false \
-    --debootstrap-options "--include=ca-certificates" \
     --archive-areas "main contrib non-free non-free-firmware" \
     --binary-images iso-hybrid \
     --bootappend-live "boot=live components quiet splash" \
@@ -46,7 +45,7 @@ mkdir -p config/archives config/package-lists config/packages.chroot config/hook
 # Official Cutefish 1.0 repository (Debian 13 trixie-nightly)
 curl -fsSL https://download.cutefish.org/debian/cutefish.asc -o config/archives/cutefish.key.chroot
 cp config/archives/cutefish.key.chroot config/archives/cutefish.key.binary
-echo "deb https://download.cutefish.org/debian trixie-nightly main" > config/archives/cutefish.list.chroot
+echo "deb http://download.cutefish.org/debian trixie-nightly main" > config/archives/cutefish.list.chroot
 
 cat > config/package-lists/odyssey.list.chroot <<'EOF'
 # Cutefish 1.0 Desktop
