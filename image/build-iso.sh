@@ -66,6 +66,17 @@ live-boot
 live-config
 sudo
 network-manager
+wpasupplicant
+wireless-regdb
+firmware-linux-free
+firmware-iwlwifi
+firmware-realtek
+firmware-atheros
+firmware-brcm80211
+grub-efi-amd64
+grub-pc-bin
+grub2-common
+ucf
 pipewire-audio
 systemd-zram-generator
 brightnessctl
@@ -134,6 +145,12 @@ if [[ "$(dpkg --print-architecture)" == "amd64" ]]; then
 fi
 
 systemctl enable cutefish-dm.service
+cat > /etc/cutefish-dm.conf <<'DMCONF'
+[Autologin]
+User=user
+Session=cutefish-wayland.desktop
+Relogin=true
+DMCONF
 if command -v plymouth-set-default-theme >/dev/null 2>&1; then
     plymouth-set-default-theme -R odyssey 2>/dev/null || true
 fi
