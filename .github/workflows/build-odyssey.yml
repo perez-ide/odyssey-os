@@ -53,13 +53,13 @@ jobs:
           name: odyssey-debs
           path: dist
 
-      - name: Install live-build
+      - name: Build Odyssey OS x86-64 ISO in Debian Trixie container
         run: |
-          sudo apt-get update
-          sudo apt-get install -y live-build debootstrap xorriso squashfs-tools debian-archive-keyring
-
-      - name: Build Odyssey OS x86-64 ISO
-        run: sudo ./image/build-iso.sh
+          docker run --rm --privileged \
+            -v "${{ github.workspace }}:/workspace" \
+            -w /workspace \
+            debian:trixie \
+            bash -c 'apt-get update && apt-get install -y live-build debootstrap xorriso squashfs-tools curl ca-certificates gpg debian-archive-keyring && ./image/build-iso.sh'
 
       - name: Upload ISO artifact
         uses: actions/upload-artifact@v4
