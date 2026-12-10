@@ -32,6 +32,8 @@ lb config \
     --mirror-bootstrap "http://deb.debian.org/debian" \
     --mirror-chroot "http://deb.debian.org/debian" \
     --mirror-binary "http://deb.debian.org/debian" \
+    --security false \
+    --debootstrap-options "--include=ca-certificates" \
     --archive-areas "main contrib non-free non-free-firmware" \
     --binary-images iso-hybrid \
     --bootappend-live "boot=live components quiet splash" \
