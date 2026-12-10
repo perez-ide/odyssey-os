@@ -45,8 +45,6 @@ mkdir -p config/archives config/package-lists config/packages.chroot config/hook
 
 # Official Cutefish 1.0 repository (Debian 13 trixie-nightly)
 curl -fsSL https://download.cutefish.org/debian/cutefish.asc -o config/includes.chroot/etc/apt/trusted.gpg.d/cutefish.asc
-cp config/includes.chroot/etc/apt/trusted.gpg.d/cutefish.asc config/archives/cutefish.key.chroot
-cp config/includes.chroot/etc/apt/trusted.gpg.d/cutefish.asc config/archives/cutefish.key.binary
 echo "deb [trusted=yes] http://download.cutefish.org/debian trixie-nightly main" > config/archives/cutefish.list.chroot
 
 cat > config/package-lists/odyssey.list.chroot <<'EOF'
