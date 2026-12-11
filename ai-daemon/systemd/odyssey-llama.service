@@ -1,6 +1,8 @@
 [Unit]
 Description=Odyssey OS Local LLM Server (llama.cpp)
 After=local-fs.target
+ConditionPathExists=/usr/local/bin/llama-server
+ConditionPathExists=/var/lib/odyssey/models/Qwen3-1.7B-Q4_K_M.gguf
 
 [Service]
 Type=simple

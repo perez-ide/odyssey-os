@@ -613,6 +613,87 @@ class OdysseyAgentService:
                 tool_results.append({"tool": tool_name, "status": "blocked", "reason": decision.reason})
         return tool_results
 
+    def handle_check_update(self) -> Dict[str, Any]:
+        """Query GitHub Releases for a newer Odyssey OS release."""
+        import subprocess
+        import urllib.request
+
+        current = "0.2.0"
+        if not self.config.dry_run:
+            try:
+                proc = subprocess.run(
+                    ["dpkg-query", "-W", "-f=${Version}", "odyssey-daemon"],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+                if proc.returncode == 0 and proc.stdout.strip():
+                    current = proc.stdout.strip().lstrip("v")
+            except OSError:
+                pass
+
+        if self.config.dry_run:
+            return {
+                "current_version": current,
+                "latest_version": current,
+                "update_available": False,
+                "release_url": "https://github.com/perez-ide/odyssey-os/releases/latest",
+                "deb_assets": [],
+                "dry_run": True,
+            }
+
+        req = urllib.request.Request(
+            "https://api.github.com/repos/perez-ide/odyssey-os/releases/latest",
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "odyssey-daemon"},
+        )
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        latest = str(data.get("tag_name", "")).lstrip("v")
+        debs = [
+            {"name": a.get("name", ""), "url": a.get("browser_download_url", "")}
+            for a in (data.get("assets") or [])
+            if str(a.get("name", "")).endswith(".deb")
+        ]
+        return {
+            "current_version": current,
+            "latest_version": latest,
+            "update_available": bool(latest and latest != current),
+            "release_url": data.get("html_url", ""),
+            "deb_assets": debs,
+        }
+
+    def handle_apply_update(self) -> Dict[str, Any]:
+        """Download and install the latest Odyssey .deb packages from GitHub Releases."""
+        import subprocess
+        import tempfile
+        import urllib.request
+
+        info = self.handle_check_update()
+        if self.config.dry_run:
+            return {"updated": False, "dry_run": True, **info}
+        if not info.get("update_available") or not info.get("deb_assets"):
+            return {"updated": False, "message": "Already up to date.", **info}
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            deb_paths: List[str] = []
+            for asset in info["deb_assets"]:
+                dest = str(Path(tmpdir) / asset["name"])
+                urllib.request.urlretrieve(asset["url"], dest)
+                deb_paths.append(dest)
+            proc = subprocess.run(
+                ["sudo", "apt-get", "install", "-y", *deb_paths],
+                capture_output=True,
+                text=True,
+                timeout=180,
+            )
+            return {
+                "updated": proc.returncode == 0,
+                "returncode": proc.returncode,
+                "stdout": proc.stdout[-1000:],
+                "stderr": proc.stderr[-1000:],
+                **info,
+            }
+
     def handle_open_app(self, body: Dict[str, Any]) -> Dict[str, Any]:
         """Launch a desktop app directly without invoking the LLM."""
         app_name = str(body.get("app_name", "")).strip()
@@ -871,6 +952,9 @@ def make_handler(service: OdysseyAgentService):
             if parsed.path == "/appimage/pending":
                 self._send_json(HTTPStatus.OK, service.get_pending_appimage())
                 return
+            if parsed.path == "/system/update":
+                self._send_json(HTTPStatus.OK, service.handle_check_update())
+                return
             if parsed.path == "/history":
                 query = parse_qs(parsed.query)
                 session_id = query.get("session_id", ["default"])[0]
@@ -943,6 +1027,9 @@ def make_handler(service: OdysseyAgentService):
                     return
                 if self.path == "/appimage/run":
                     self._send_json(HTTPStatus.OK, service.handle_appimage_run(body))
+                    return
+                if self.path == "/system/update":
+                    self._send_json(HTTPStatus.OK, service.handle_apply_update())
                     return
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": f"Unknown path: {self.path}"})
             except ValueError as exc:

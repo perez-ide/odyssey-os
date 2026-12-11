@@ -78,6 +78,7 @@ grub-pc-bin
 grub2-common
 ucf
 pipewire-audio
+bluez
 systemd-zram-generator
 brightnessctl
 flatpak
@@ -129,6 +130,21 @@ if [[ -f "${REPO_ROOT}/desktop/scripts/sync-applications-folder.py" ]]; then
     cp "${REPO_ROOT}/desktop/scripts/sync-applications-folder.py" config/includes.chroot/usr/share/odyssey/sync-applications-folder.py
 fi
 
+# Bundle llama-server (x86_64 Linux) for local AI inference on first boot
+if [[ "${ARCH}" == "amd64" ]] && [[ ! -x config/includes.chroot/usr/local/bin/llama-server ]]; then
+    mkdir -p config/includes.chroot/usr/local/bin
+    LLAMA_URL="$(curl -fsSL https://api.github.com/repos/ggml-org/llama.cpp/releases/latest | jq -r '.assets[] | select(.name | test("ubuntu-x64\\.tar\\.gz$")) | .browser_download_url' | head -n 1 || true)"
+    if [[ -n "${LLAMA_URL}" ]]; then
+        curl -fsSL "${LLAMA_URL}" -o /tmp/llama-bin.tar.gz
+        tar -xzf /tmp/llama-bin.tar.gz -C /tmp/
+        LLAMA_BIN="$(find /tmp -maxdepth 3 -type f -name 'llama-server' | head -n 1 || true)"
+        if [[ -n "${LLAMA_BIN}" ]]; then
+            install -m 0755 "${LLAMA_BIN}" config/includes.chroot/usr/local/bin/llama-server
+        fi
+        rm -rf /tmp/llama-bin.tar.gz /tmp/build* /tmp/llama-* 2>/dev/null || true
+    fi
+fi
+
 # Inject locally built .deb packages (odyssey-daemon, odyssey-ui, odyssey-desktop) if present.
 if compgen -G "${DIST_DIR}/odyssey-*.deb" > /dev/null; then
     cp "${DIST_DIR}"/odyssey-*.deb config/packages.chroot/
@@ -142,6 +158,16 @@ if [[ "$(dpkg --print-architecture)" == "amd64" ]]; then
     dpkg --add-architecture i386
     apt-get update
     apt-get install -y --no-install-recommends wine32 || true
+fi
+
+id odyssey >/dev/null 2>&1 || useradd --system --home-dir /var/lib/odyssey --create-home odyssey
+mkdir -p /var/lib/odyssey/models
+chown -R odyssey:odyssey /var/lib/odyssey
+
+mkdir -p /etc/default
+if [[ -f /etc/default/grub ]]; then
+    sed -i 's/^GRUB_CMDLINE_LINUX_DEFAULT=.*/GRUB_CMDLINE_LINUX_DEFAULT="quiet"/' /etc/default/grub
+    sed -i 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=2/' /etc/default/grub
 fi
 
 systemctl enable cutefish-dm.service
